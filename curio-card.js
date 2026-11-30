@@ -1,5 +1,5 @@
 /*!
- * Curio Card til Home Assistant  (v1.2.0)
+ * Curio Card til Home Assistant  (v1.3.0)
  * https://github.com/oreskov/curio-card  -  MIT-licens
  *
  * Et kort til entiteter, der ændrer sig: en liste, der holder sig opdateret af sig selv.
@@ -13,6 +13,7 @@
  * - Kontroller (knapper, skydere og lister) og egne knapper, der kan køre alle handlinger.
  * - Visuel editor med sektioner, hjælpetekster og panelet "Ændret fra standard", på dansk og engelsk
  *   (efter HA's sprog). Kortet gemmer kun det, du ændrer fra standard.
+ * - Afspillere: cover art i stedet for ikon, titel som hovedtekst, fremhævet afspil/pause og sløret cover som baggrund.
  * - Virker også inde i Auto Entities.
  *
  * Filen er opdelt i sektioner:
@@ -31,7 +32,7 @@
   /* ====================================================================
    * 1. KONSTANTER OG TEKSTER
    * ================================================================== */
-  const CURIO_VERSION = '1.2.0';
+  const CURIO_VERSION = '1.3.0';
   const PRESS_FEEDBACK_MS = 1500; // hvor længe en enheds-knap lyser efter et tryk
   const CARD_TAG = 'curio-card';
   const EDITOR_TAG = 'curio-card-editor';
@@ -532,6 +533,18 @@
       'o.buttons_position.above': 'Over teksten',
       'label.big_value': 'Stor værdi',
       'help.big_value': 'Viser den første sekundære information (fx 18 %) stort i elementets farve. Over navnet, når ikonet står øverst, ellers under navnet.',
+      'label.media_cover': 'Cover art i stedet for ikon',
+      'help.media_cover': 'Kun for afspillere: viser coverbilledet i ikonets plads (samme størrelse som ikonet). Findes billedet ikke, eller kan det ikke hentes, vises ikonet.',
+      'label.media_title_as_name': 'Titel som hovedtekst',
+      'help.media_title_as_name': 'Kun for afspillere: sangens titel står i stedet for afspillerens navn, og kunstneren står under. Uden titel (slukket eller i ro) vises afspillerens navn. Stor værdi gælder ikke, når den er slået til.',
+      'label.media_cover_bg': 'Cover som baggrund',
+      'help.media_cover_bg': 'Kun for afspillere: et sløret, svagt cover bag elementet. Her vælger du styrken. Uden cover sker der intet.',
+      'o.media_cover_bg.off': 'Fra',
+      'o.media_cover_bg.low': 'Lav',
+      'o.media_cover_bg.medium': 'Middel',
+      'o.media_cover_bg.high': 'Høj',
+      'label.media_play_emphasis': 'Fremhæv afspil/pause',
+      'help.media_play_emphasis': 'Kun for afspillere: knappen Afspil/pause bliver større og fyldes med elementets farve, mens afspilleren spiller. Kræver, at knappen er valgt under Knapper.',
       'o.indicator.none': 'Ingen',
       'o.indicator.dot': 'Prik',
       'o.indicator.corner_badge': 'Hjørnebadge',
@@ -567,6 +580,8 @@
       'ui.buttons_intro': 'Egne knapper er runde ikonknapper ved siden af (grid: under) elementets tekst og kan udføre en vilkårlig handling. Kalder en handling en service uden mål, rammer den elementets egen entitet. Knapper kan også sættes pr. entitet under Entiteter → Tilpas pr. entitet.',
       'ui.add_button': 'Tilføj knap',
       'ui.button_n': 'Knap {n}',
+      'ui.button_show_if': 'Vis kun hvis',
+      'ui.button_show_if_hint': 'Knappen vises kun, når mindst én regel passer. Uden regler vises den altid.',
       'ui.order_title': 'Rækkefølge på knapperne',
       'ui.order_hint': 'Flyt knapperne med ↑ og ↓. Knapper, du ikke har flyttet, står bagefter i den normale rækkefølge.',
       'ui.order_devices': 'Enhedens styringer (som gruppe)',
@@ -1159,6 +1174,18 @@
       'o.buttons_position.above': 'Above the text',
       'label.big_value': 'Big value',
       'help.big_value': 'Shows the first secondary information (for example 18 %) large, in the item\'s colour. Above the name when the icon is on top, otherwise below the name.',
+      'label.media_cover': 'Cover art instead of icon',
+      'help.media_cover': 'Media players only: shows the cover picture in place of the icon (same size as the icon). If there is no picture, or it cannot be loaded, the icon is shown.',
+      'label.media_title_as_name': 'Track title as main text',
+      'help.media_title_as_name': 'Media players only: the track title is shown instead of the player name, with the artist underneath. Without a title (off or idle) the player name is shown. Big value does not apply while this is on.',
+      'label.media_cover_bg': 'Cover as background',
+      'help.media_cover_bg': 'Media players only: a faint, blurred cover behind the item. You choose the strength here. Nothing happens without a cover.',
+      'o.media_cover_bg.off': 'Off',
+      'o.media_cover_bg.low': 'Low',
+      'o.media_cover_bg.medium': 'Medium',
+      'o.media_cover_bg.high': 'High',
+      'label.media_play_emphasis': 'Emphasise play/pause',
+      'help.media_play_emphasis': 'Media players only: the Play/pause button becomes larger and filled with the item\'s colour while the player is playing. Needs the button to be chosen under Buttons.',
       'o.indicator.none': 'None',
       'o.indicator.dot': 'Dot',
       'o.indicator.corner_badge': 'Corner badge',
@@ -1192,6 +1219,8 @@
       'ui.buttons_intro': 'Custom buttons are round icon buttons next to (grid: below) the item\'s text and can run any action. If an action calls a service without a target, it hits the item\'s own entity. Buttons can also be set per entity under Entities → Customise per entity.',
       'ui.add_button': 'Add button',
       'ui.button_n': 'Button {n}',
+      'ui.button_show_if': 'Show only if',
+      'ui.button_show_if_hint': 'The button is shown only when at least one rule matches. With no rules it is always shown.',
       'ui.order_title': 'Order of the buttons',
       'ui.order_hint': 'Move the buttons with ↑ and ↓. Buttons you have not moved come afterwards in the normal order.',
       'ui.order_devices': 'The device\'s controls (as a group)',
@@ -1376,6 +1405,9 @@
     { key: 'secondary_info', section: 'appearance', type: 'multiselect', options: ['state', 'brightness', 'kelvin', 'cover_position', 'cover_tilt', 'fan_speed', 'climate_temps', 'climate_action', 'vacuum_fan', 'battery', 'media_title', 'media_volume', 'dev_signal', 'dev_power', 'dev_energy', 'dev_temperature', 'dev_humidity', 'last_changed', 'attribute'], def: (l) => (l === 'chips' ? [] : ['state']), item: true },
     { key: 'big_value', section: 'appearance', type: 'boolean', def: false, item: true, layouts: ['tiles', 'grid'], when: (e) => e.secondary_info.length > 0 },
     { key: 'secondary_attribute', section: 'appearance', type: 'text', def: '', item: true, when: (e) => e.secondary_info.includes('attribute') },
+    { key: 'media_cover', section: 'appearance', type: 'boolean', def: false, item: true, domains: ['media_player'], when: (e) => e.show_icon !== false },
+    { key: 'media_title_as_name', section: 'appearance', type: 'boolean', def: false, item: true, domains: ['media_player'], when: (e) => e.show_name !== false },
+    { key: 'media_cover_bg', section: 'appearance', type: 'select', options: ['off', 'low', 'medium', 'high'], def: 'off', item: true, domains: ['media_player'] },
     { key: 'card_plain', section: 'appearance', type: 'boolean', def: false },
     { key: 'card_opacity', section: 'appearance', type: 'number', min: 0, max: 100, step: 5, unit: 'percent', mode: 'slider', def: 100, when: (e) => !e.card_plain },
     { key: 'hide_border', section: 'appearance', type: 'boolean', def: false, when: (e) => !e.card_plain },
@@ -1399,6 +1431,7 @@
     { key: 'button_size', section: 'buttons', type: 'select', options: ['auto', 's', 'm', 'l', 'xl'], def: 'auto', layouts: ['tiles', 'list', 'grid'] },
     { key: 'buttons_position', section: 'buttons', type: 'select', options: ['auto', 'right', 'left', 'below', 'above'], def: 'auto', item: true, layouts: ['tiles', 'list', 'grid'] },
     { key: 'button_color', section: 'buttons', type: 'color', def: '', layouts: ['tiles', 'list', 'grid'] },
+    { key: 'media_play_emphasis', section: 'buttons', type: 'boolean', def: false, item: true, domains: ['media_player'] },
     { key: 'controls_autoclose', section: 'buttons', type: 'number', min: 0, max: 30, step: 1, unit: 's', mode: 'slider', def: 0, layouts: ['tiles', 'list', 'grid'] },
     // Statusindikatorer
     { key: 'indicator', section: 'indicators', type: 'select', options: ['none', 'dot', 'corner_badge', 'ring', 'stripe', 'bubble', 'state_label'], def: (l) => (l === 'grid' ? 'dot' : 'none'), item: true },
@@ -2110,6 +2143,73 @@
    * Hvert layout er en lille funktion i et register. Et nyt layout er
    * én ny post, uden ændringer i resten.
    * ================================================================== */
+  // Cover art til afspillere: HA's egen adresse (entity_picture_local) først, så entity_picture.
+  // En direkte adresse til fx Music Assistant (http://...) blokeres på en https-side; så falder kortet tilbage på ikonet.
+  function coverUrls(hass, item) {
+    const so = item.stateObj;
+    if (item.kind !== 'entity' || item.domain !== 'media_player' || !so || so.state === 'unavailable' || so.state === 'unknown') return [];
+    const a = so.attributes || {};
+    const out = [];
+    for (const u of [a.entity_picture_local, a.entity_picture]) {
+      if (typeof u !== 'string' || !u) continue;
+      const full = u.charAt(0) === '/' && hass && typeof hass.hassUrl === 'function' ? hass.hassUrl(u) : u;
+      if (!out.includes(full)) out.push(full);
+    }
+    return out;
+  }
+  const COVER_BG_OPACITY = { low: 0.16, medium: 0.28, high: 0.45 };
+
+  // Henter cover art én gang pr. adresse og genbruger billedet, når elementet bygges igen (ellers blinker det).
+  // icon: ikonets beholder (eller null), bg: 'off' | 'low' | 'medium' | 'high'.
+  function attachCover(ctx, item, node, icon, bg) {
+    const urls = coverUrls(ctx.hass, item);
+    const wantBg = !!bg && bg !== 'off';
+    if (!urls.length || (!icon && !wantBg)) return;
+    const key = urls.join('\n');
+    const cache = ctx.covers;
+    let ent = cache && cache.get(item.key);
+    if (!ent || ent.key !== key) {
+      ent = { key, urls, i: 0, ok: false, bad: false, img: null, apply: null };
+      const img = document.createElement('img');
+      img.alt = '';
+      img.draggable = false;
+      img.decoding = 'async';
+      img.addEventListener('load', () => { ent.ok = true; if (ent.apply) ent.apply(); });
+      img.addEventListener('error', () => {
+        if (ent.i + 1 < ent.urls.length) { ent.i++; img.src = ent.urls[ent.i]; return; }
+        ent.bad = true;
+        ent.ok = false;
+        if (ent.apply) ent.apply();
+      });
+      img.src = urls[0];
+      ent.img = img;
+      if (cache) cache.set(item.key, ent);
+    }
+    let layer = null;
+    if (wantBg) {
+      layer = el('div', 'cbg');
+      node.insertBefore(layer, node.firstChild);
+      node.classList.add('has-cbg');
+      node.style.setProperty('--cbo', String(COVER_BG_OPACITY[bg] || COVER_BG_OPACITY.medium));
+    }
+    ent.apply = () => {
+      const good = ent.ok && !ent.bad;
+      if (icon) {
+        icon.classList.toggle('has-cover', good);
+        if (good && ent.img.parentNode !== icon) icon.appendChild(ent.img);
+      }
+      if (layer) layer.style.backgroundImage = good ? 'url("' + ent.urls[ent.i].replace(/"/g, '%22') + '")' : '';
+    };
+    if (ent.ok) ent.apply();
+  }
+
+  // Titel som hovedtekst gælder kun en afspiller, der har en titel og ikke er slukket.
+  function mediaTitleAsName(item, S) {
+    if (item.kind !== 'entity' || item.domain !== 'media_player' || !item.stateObj || !S('media_title_as_name')) return false;
+    const so = item.stateObj;
+    return !!so.attributes.media_title && so.state !== 'off' && so.state !== 'unavailable' && so.state !== 'unknown';
+  }
+
   function makeIcon(hass, item) {
     const wrap = el('div', 'icon');
     const custom = item.obj.icon;
@@ -2146,7 +2246,9 @@
   // Del den sekundære information: første del (til 'Stor værdi') og resten.
   function secondaryParts(hass, item, S) {
     if (item.kind !== 'entity' || item.missing) return null;
-    const kinds = normMulti(SETTING_BY_KEY.secondary_info, S('secondary_info'), 'tiles');
+    let kinds = normMulti(SETTING_BY_KEY.secondary_info, S('secondary_info'), 'tiles');
+    // Med titel som hovedtekst står kunstneren altid først i sekundærlinjen.
+    if (!kinds.includes('media_title') && mediaTitleAsName(item, S)) kinds = ['media_title', ...kinds];
     const parts = kinds.map((k) => secondaryPart(hass, item, S, k)).filter(Boolean);
     return parts.length ? parts : null;
   }
@@ -2231,6 +2333,12 @@
         if (item.domain !== 'media_player') return null;
         const a = so.attributes;
         if (!a.media_title || so.state === 'off' || so.state === 'unavailable') return null;
+        if (mediaTitleAsName(item, S)) {
+          // Titlen står allerede som hovedtekst; her kun kunstneren.
+          if (!a.media_artist) return null;
+          text = String(a.media_artist);
+          break;
+        }
         text = a.media_artist ? a.media_artist + ' – ' + a.media_title : String(a.media_title);
         break;
       }
@@ -2834,7 +2942,13 @@
       kinds.push(k);
     }
     const devs = !chips && S('device_controls') ? deviceControls(ctx.hass, item, S('device_controls_order')) : [];
-    const custom = chips ? [] : ownButtonList(ctx, item);
+    // «Vis kun hvis» pr. knap: en skjult knap bygges ikke, men de andre beholder deres egne numre (til rækkefølgen).
+    const customAll = chips ? [] : ownButtonList(ctx, item);
+    const customIdx = customAll.map((_, i) => i).filter((i) => {
+      const t = Array.isArray(customAll[i].show_if) ? createRequireCached(customAll[i].show_if) : null;
+      return !t || t(item.id, item.stateObj, ctx.hass);
+    });
+    const custom = customIdx.map((i) => customAll[i]);
     if (!kinds.length && !devs.length && !custom.length) return null;
     const btns = el('div', 'btns');
     const entries = [];
@@ -2849,6 +2963,7 @@
       b.title = tr('card.ctl_' + k);
       b.setAttribute('aria-label', tr('card.ctl_' + k));
       b.dataset.ctl = k;
+      if (k === 'media_play_pause' && S('media_play_emphasis')) b.classList.add('prim');
       tintButton(b, resolveColor(ctx.eff.button_color));
       if (def.kind === 'action' && def.on && def.on(so)) b.classList.add('on');
       if (def.kind === 'action' && def.off && def.off(so)) b.disabled = true;
@@ -2894,7 +3009,8 @@
       } else b.addEventListener('click', () => ctx.ctl.toggle(item.key, d.id, b.closest('.item')));
       entries.push({ id: d.id, node: b });
     }
-    custom.forEach((cb, i) => {
+    custom.forEach((cb, k) => {
+      const i = customIdx[k];
       const b = el('button', 'cb custom');
       b.type = 'button';
       b.dataset.btn = String(i);
@@ -2938,7 +3054,8 @@
   function buildItem(ctx, item, layout) {
     const { hass, eff, run } = ctx;
     const S = (k) => (ITEM_KEYS.has(k) && item.obj[k] !== undefined ? item.obj[k] : eff[k]);
-    const name = itemName(hass, item, !!S('name_hide_device'));
+    const asTitle = mediaTitleAsName(item, S);
+    const name = asTitle ? String(item.stateObj.attributes.media_title) : itemName(hass, item, !!S('name_hide_device'));
     const ip = normIconPos(layout, S('icon_position'));
     const col = ip === 'top' || ip === 'top_center' || ip === 'top_right';
     const node = el('div', 'item it-' + layout + (col ? ' it-col' : '') + (ip === 'top_center' ? ' ic-center' : '') + (ip === 'top_right' ? ' ic-right' : '') + (ip === 'right' ? ' ip-right' : '') + (item.active ? ' on' : '') + (item.unavailable ? ' unavail' : '') + (item.missing ? ' missing' : ''));
@@ -2979,6 +3096,10 @@
       icon = makeIcon(hass, item);
       node.appendChild(icon);
     }
+    if (item.domain === 'media_player' && !item.missing) {
+      const bgLvl = S('media_cover_bg');
+      attachCover(ctx, item, node, icon && S('media_cover') ? icon : null, bgLvl);
+    }
     const txt = el('div', 'txt');
     const roll = layout !== 'chips' && eff.long_text !== 'truncate';
     if (S('show_name')) {
@@ -2989,7 +3110,7 @@
     // Stor værdi: første sekundære del vises stort (kun tiles/grid)
     let sec;
     let big = null;
-    if (S('big_value') && (layout === 'tiles' || layout === 'grid')) {
+    if (S('big_value') && !asTitle && (layout === 'tiles' || layout === 'grid')) {
       const parts = secondaryParts(hass, item, S);
       if (parts) {
         big = el('div', 'bigv');
@@ -3125,6 +3246,11 @@
       width: calc(34px * var(--is, var(--s))); height: calc(34px * var(--is, var(--s))); --mdc-icon-size: calc(20px * var(--is, var(--s)));
       color: var(--ic, var(--cc)); background: color-mix(in srgb, var(--ic, var(--cc)) 20%, transparent); }
     .icon.ring { box-shadow: 0 0 0 2px var(--ic, var(--cc)); }
+    .icon > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; display: block; }
+    .icon.has-cover { background: none; }
+    .icon.has-cover > ha-state-icon, .icon.has-cover > ha-icon { opacity: 0; }
+    .item.has-cbg { isolation: isolate; }
+    .cbg { position: absolute; inset: -24px; z-index: -1; background-size: cover; background-position: center; filter: blur(22px) saturate(1.4); opacity: var(--cbo, .28); pointer-events: none; }
     .txt { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; flex: 1 1 auto; }
     .nm { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .sec { font-size: .85em; color: var(--secondary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -3226,7 +3352,7 @@
     .ind.label { position: static; align-self: flex-start; margin-top: 2px; font-size: calc(11px * var(--s)); padding: 1px 7px; border-radius: 999px; white-space: nowrap;
       color: color-mix(in srgb, var(--ci, var(--cc)) 65%, var(--primary-text-color)); background: color-mix(in srgb, var(--ci, var(--cc)) 22%, transparent); }
     .it-chips .ind.label { margin: 0; align-self: center; }
-    .btns { flex: none; display: flex; flex-wrap: nowrap; justify-content: flex-end; gap: calc(6px * var(--s)); cursor: default; }
+    .btns { flex: none; display: flex; flex-wrap: nowrap; justify-content: flex-end; align-items: center; gap: calc(6px * var(--s)); cursor: default; }
     .mid { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: calc(8px * var(--s)); }
     .it-col .mid { flex: none; width: 100%; }
     .mid.p-below, .mid.p-above { flex-direction: column; align-items: stretch; gap: calc(6px * var(--s)); }
@@ -3246,6 +3372,9 @@
     .cb.tinted.on { background: color-mix(in srgb, var(--bc) 38%, transparent); }
     .cb.pressed { color: var(--cc, var(--primary-color)); background: color-mix(in srgb, var(--cc, var(--primary-color)) 38%, transparent); transition: background .15s ease-out; }
     .cb.tinted.pressed { background: color-mix(in srgb, var(--bc) 48%, transparent); }
+    .cb.prim { width: calc(32px * var(--bs, var(--s)) * 1.3); height: calc(32px * var(--bs, var(--s)) * 1.3); --mdc-icon-size: calc(18px * var(--bs, var(--s)) * 1.3); }
+    .cb.prim.on { background: var(--cc, var(--primary-color)); color: var(--text-primary-color, #fff); }
+    .cb.prim.on:hover { background: color-mix(in srgb, var(--cc, var(--primary-color)) 85%, #000); }
     .cb.arm { background: var(--warning-color, #ff9800); color: #fff; animation: curio-arm 1s ease-in-out infinite alternate; }
     @keyframes curio-arm { from { opacity: 1; } to { opacity: .6; } }
     .cb:disabled { opacity: .5; cursor: default; }
@@ -3291,6 +3420,7 @@
     .item[data-an-icon="pulse_size"] .icon { animation: curio-a-size var(--ad, 1.8s) ease-in-out infinite; }
     .item[data-an-icon="blink"] .icon { animation: curio-a-blink var(--ad, 1.2s) steps(1, end) infinite; }
     .item[data-an-icon="glow"] .icon { animation: curio-a-glow var(--ad, 2s) ease-in-out infinite; --gc: var(--ic, var(--cc)); }
+    .item[data-an-icon="spin"] .icon.has-cover > img { animation: none; }
     .item[data-an-icon="spin"] .icon > :not(.ind) { animation: curio-a-spin var(--ad, 2s) linear infinite; }
     .item[data-an-ind="pulse"] .ind { animation: curio-a-pulse var(--ad, 1.8s) ease-in-out infinite; }
     .item[data-an-ind="pulse_size"] .ind { animation: curio-a-size var(--ad, 1.8s) ease-in-out infinite; }
@@ -3337,6 +3467,7 @@
       this._config = null;
       this._hass = null;
       this._cache = new Map();
+      this._covers = new Map();
       this._folded = new Set();
       this._ids = [];
       this._watch = [];
@@ -3378,7 +3509,8 @@
       this._colorRefs = [...refs];
       ruleRefs(config.group_rules, refs);
       if (config.filter && typeof config.filter === 'object') { ruleRefs(config.filter.include, refs); ruleRefs(config.filter.exclude, refs); ruleRefs(config.filter.only_if, refs); }
-      if (Array.isArray(config.entities)) for (const r of config.entities) if (r && typeof r === 'object') { ruleRefs(r.color_rules, refs); ruleRefs(r.only_if, refs); }
+      if (Array.isArray(config.entities)) for (const r of config.entities) if (r && typeof r === 'object') { ruleRefs(r.color_rules, refs); ruleRefs(r.only_if, refs); if (Array.isArray(r.buttons)) for (const b of r.buttons) if (b && typeof b === 'object') ruleRefs(b.show_if, refs); }
+      if (Array.isArray(config.buttons)) for (const b of config.buttons) if (b && typeof b === 'object') ruleRefs(b.show_if, refs);
       this._refs = [...refs];
       this._patterns = this._refs.filter(hasWild);
       this._patKey = '';
@@ -3489,7 +3621,7 @@
         this._patKey = this._patterns.length ? resolveTargets(this._patterns, hass).join('|') : '';
       }
       const ctx = {
-        hass, eff, buttons: cfg.buttons, buttonsOrder: cfg.buttons_order, colorRules: this._colorRules,
+        covers: this._covers, hass, eff, buttons: cfg.buttons, buttonsOrder: cfg.buttons_order, colorRules: this._colorRules,
         toggleGroup: (gkey) => { if (this._folded.has(gkey)) this._folded.delete(gkey); else this._folded.add(gkey); this._render(); },
         run: (node, item, a) => runAction(node, this._hass, item, a),
         ctl: {
@@ -3536,7 +3668,8 @@
         const hit = this._cache.get(item.key);
         // Egne knapper, der viser en anden entitets styring, afhænger også af den entitets tilstand.
         // Farveregler kan også pege på andre entiteter; elementet gentegnes, når de ændres.
-        const rids = resolveTargets([...(this._colorRefs || []), ...(item.obj && Array.isArray(item.obj.color_rules) ? ruleRefs(item.obj.color_rules) : [])], hass);
+        const btnRefs = layout === 'chips' ? [] : [...ownButtonList(ctx, item).reduce((acc, b) => ruleRefs(b.show_if, acc), new Set())];
+        const rids = resolveTargets([...(this._colorRefs || []), ...(item.obj && Array.isArray(item.obj.color_rules) ? ruleRefs(item.obj.color_rules) : []), ...btnRefs], hass);
         const deps = (layout === 'chips' ? [] : ownButtonList(ctx, item).map(ownEntityOf).filter(Boolean)).concat(rids).map((e) => hass.states[e]);
         const sameDeps = hit && (hit.deps || []).length === deps.length && deps.every((d, i) => d === hit.deps[i]);
         if (hit && ((hit.stateObj === item.stateObj && sameDeps) || this._busy === item.key)) return hit.node;
@@ -3545,6 +3678,7 @@
         return node;
       });
       for (const k of [...this._cache.keys()]) if (!live.has(k)) this._cache.delete(k);
+      for (const k of [...this._covers.keys()]) if (!live.has(k)) this._covers.delete(k);
       for (const k of [...this._ctl.keys()]) if (!live.has(k)) { this._ctl.delete(k); this._ctlH.delete(k); }
 
       // Skriv kun til DOM'en, hvis noget er ændret.
@@ -4559,6 +4693,17 @@
             set: (a) => { o.set(o.get().map((x, j) => (j === i ? { ...x, [k]: a } : x)), false); form.data = { ...form.data, [k]: a }; blk.update(); }
           })), true);
           rb.appendChild(blk.el);
+          // «Vis kun hvis» pr. knap: samme regelbygger som kortets «Vis kun hvis».
+          rb.appendChild(el('h4', '', tr('ui.button_show_if')));
+          rb.appendChild(el('div', 'note', tr('ui.button_show_if_hint')));
+          const ifbox = el('div', 'frules ifbox');
+          rb.appendChild(ifbox);
+          this._ruleEditor(ifbox, {
+            kind: 'filter',
+            prefix: o.prefix + ':' + i + ':if',
+            get: () => { const c = o.get()[i]; return c && Array.isArray(c.show_if) ? c.show_if : []; },
+            set: (l) => o.set(o.get().map((x, j) => { if (j !== i) return x; const n = { ...x }; if (l.length) n.show_if = l; else delete n.show_if; return n; }), false)
+          });
           const act = b.entity ? b.entity : (b.tap_action && b.tap_action.action && b.tap_action.action !== 'none' ? b.tap_action.action : '');
           this._foldRow(rb, head, o.prefix + ':' + i, { color: b.color, text: [b.name, act].filter(Boolean).join(' · ') || b.icon || '' });
           box.appendChild(rb);
@@ -5371,7 +5516,7 @@
         addBox.replaceChildren();
         this._forms.delete('io:' + uid + '|add2');
         const eff = mergedEff();
-        const free = keys.filter((k) => !hasKey(k) && isRelevant(sOf(k), eff));
+        const free = keys.filter((k) => !hasKey(k) && isRelevant(sOf(k), eff) && (!sOf(k).domains || sOf(k).domains.includes(String(id).split('.')[0])));
         if (!free.length) return;
         const cats = SECTIONS.map((x) => x.id).filter((id) => free.some((k) => k !== 'hide_buttons' && grpOf(k) === id));
         if (cat && !cats.includes(cat)) cat = '';

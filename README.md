@@ -11,7 +11,8 @@ I made Curio Card for my own dashboards. It is a hobby project, so please tell m
 - **Colour and animation rules:** change the colour of the whole item, the icon or the indicator from a value, for example a battery below 20 % turning red and pulsing
 - **Grouping:** group by area, device, device class, domain or state, or build your own groups with rules. Groups can be folded
 - **Sections and dividers** in a manual list, and settings that apply to one entity only
-- **Controls and your own buttons:** ready-made buttons, sliders and lists for lights, covers, media players and more, plus round buttons of your own that run any action. Choose where the buttons sit and in what order
+- **Controls and your own buttons:** ready-made buttons, sliders and lists for lights, covers, media players and more, plus round buttons of your own that run any action and can be shown only when a rule matches. Choose where the buttons sit and in what order
+- **Media players:** the cover picture in place of the icon, the track title as the main text, a larger play/pause button and a faint blurred cover behind the item
 - **Status indicators:** dot, corner badge, ring, stripe, notification bubble or state text
 - **Secondary information:** state, battery, brightness, media title, temperatures, signal, power and more under the name
 - **Visual editor** in English and Danish, following the Home Assistant language. The card only stores what you change from the defaults
@@ -86,20 +87,22 @@ You can leave the YAML alone from here: everything below is set in the editor. M
 | [Entities](https://github.com/oreskov/curio-card/blob/main/docs/entities.md) | Manual lists, sections and dividers, settings and buttons for one entity, the same entity twice |
 | [Filter](https://github.com/oreskov/curio-card/blob/main/docs/filter.md) | Finding entities with rules: Include, Exclude and Show only if, AND and OR, fields and comparisons, conditions on other entities |
 | [Layouts](https://github.com/oreskov/curio-card/blob/main/docs/layouts.md) | Tiles, chips, list and grid, columns, alignment, icon and text position and styling of the title |
-| [Appearance](https://github.com/oreskov/curio-card/blob/main/docs/appearance.md) | Shape, size, colours, secondary information and the card around the items |
+| [Appearance](https://github.com/oreskov/curio-card/blob/main/docs/appearance.md) | Shape, size, colours, secondary information, media players and the card around the items |
 | [Grouping](https://github.com/oreskov/curio-card/blob/main/docs/grouping.md) | Groups by area, device, device class, domain or state, and your own groups |
 | [Colour rules](https://github.com/oreskov/curio-card/blob/main/docs/colour-rules.md) | Colour and animation from a value, per card or per entity |
 | [Controls and buttons](https://github.com/oreskov/curio-card/blob/main/docs/controls-and-buttons.md) | Ready-made controls and your own buttons, where they sit and in what order |
 | [Status indicators](https://github.com/oreskov/curio-card/blob/main/docs/status-indicators.md) | Dot, badge, ring, stripe, bubble and state text |
 | [Actions](https://github.com/oreskov/curio-card/blob/main/docs/actions.md) | Tap, hold and double tap, and what Toggle does |
 | [Settings reference](https://github.com/oreskov/curio-card/blob/main/docs/settings-reference.md) | Every setting with its YAML key and default |
-| [Recipes](https://github.com/oreskov/curio-card/blob/main/docs/recipes.md) | Twenty-five ready-made cards with the steps to build them in the editor |
+| [Recipes](https://github.com/oreskov/curio-card/blob/main/docs/recipes.md) | Twenty-six ready-made cards with the steps to build them in the editor |
 | [Troubleshooting](https://github.com/oreskov/curio-card/blob/main/docs/troubleshooting.md) | What to check when something does not look right |
 
 ## Known limitations
 
 - I have only tried the climate, cover and lock controls with simulated entities so far, so they may behave differently on real devices. The device's own buttons I have tried with Music Assistant's favorite button
 - I have not tried the card inside Auto Entities in my own dashboards yet
+- Cover art, the track title and the cover background I have only tried with Music Assistant players. Other integrations may hand over the picture in another way, and then the icon is shown
+- A speaker that switches between Music Assistant and other playback, for example a Google speaker, can keep showing the last cover until the next track from Music Assistant. Home Assistant does not clear the picture, so the card cannot tell that it is old
 - Settings for one entity exist for entities you pick by hand, not for the ones a filter finds
 - A media player that can be turned on and off, but is paused, shows its switch as off. Tapping it then turns the player off instead of playing
 - A card that hides itself when it is empty still leaves a gap in Home Assistant's layout. Home Assistant keeps the card's place, most visibly in the Sections view. See [Troubleshooting](https://github.com/oreskov/curio-card/blob/main/docs/troubleshooting.md#the-card-is-empty)

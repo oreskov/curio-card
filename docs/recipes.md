@@ -32,6 +32,7 @@ Several recipes use **Hide the card when empty**. Home Assistant keeps a place o
 
 - [Lights with brightness and a scene button](#lights-with-brightness-and-a-scene-button)
 - [Buttons in your own place and order](#buttons-in-your-own-place-and-order)
+- [A player with cover art](#a-player-with-cover-art)
 - [Blinds and a fan](#blinds-and-a-fan)
 - [A lock, a number and a choice list](#a-lock-a-number-and-a-choice-list)
 - [Thermostats](#thermostats)
@@ -719,6 +720,42 @@ entities:
 3. **Order of the buttons:** use **↑** and **↓** to put *Cosy* first, then *Kelvin*, then *Brightness*.
 
 The order is also available for one entity under **Customise per entity**. See [Controls and buttons](controls-and-buttons.md#where-the-buttons-sit-and-in-what-order).
+
+### A player with cover art
+
+![A media player with cover art, a title and a larger play/pause button](images/recipe-cover-art.webp)
+
+One player as a bar: the cover where the icon is, the title of the track with the artist under it, a larger play/pause button and a faint blurred cover behind it all.
+
+```yaml
+type: custom:curio-card
+layout: list
+icon_size: xl
+show_switch: false
+media_cover: true
+media_title_as_name: true
+media_play_emphasis: true
+media_cover_bg: medium
+secondary_info: []
+controls:
+  - media_prev
+  - media_play_pause
+  - media_next
+  - media_mute
+entities:
+  - media_player.living_room
+```
+
+**In the editor**
+
+1. **Entities:** pick the player.
+2. **Layout → Layout:** *List*. **Appearance → Show switch:** off.
+3. **Appearance → Icon size:** *XL*. **Cover art instead of icon:** on.
+4. **Appearance → Track title as main text:** on. **Secondary information:** *None*, because the artist already stands under the title.
+5. **Appearance → Cover as background:** *Medium*.
+6. **Buttons → Controls:** *previous*, *play/pause*, *next* and *mute*. **Emphasise play/pause:** on.
+
+If the icon is shown and not the cover, see [Troubleshooting](troubleshooting.md#media-players).
 
 ### Blinds and a fan
 

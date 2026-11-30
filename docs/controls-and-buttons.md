@@ -55,6 +55,10 @@ The controls always appear in the order of the table above, whatever order you p
 
 A locked lock asks you to press twice before it unlocks. The first press changes the button's tooltip to "Press again to unlock", and a second press within three seconds unlocks it.
 
+### Media players
+
+The Play/pause button can be made larger and filled with the item's colour while the player is playing. Turn on **Emphasise play/pause** under **Buttons**. Cover art, the track title and a blurred cover as background are described under [Media players](appearance.md#media-players) in Appearance.
+
 ### What controls are not shown
 
 - In **chips**, only buttons are shown. Sliders, lists, your own buttons and the device's own choices, numbers and buttons are left out, because a chip is too small
@@ -136,6 +140,32 @@ buttons:
       perform_action: input_select.select_next
       target:
         entity_id: input_select.house_mode
+```
+
+### Show a button only sometimes
+
+Under **Show only if** in a button you can add rules. The button is then shown only while at least one rule matches. With no rules it is always shown. The rules are built like the ones in the filter: see [Rules and conditions](filter.md#rules-and-conditions). A condition can look at the item itself or at another entity.
+
+When a button is hidden, the other buttons move together. If no buttons are left, the row of buttons disappears. This works for the card's buttons and for an entity's own buttons.
+
+For example, a reset button on a filter sensor that only appears when no days are left:
+
+```yaml
+entities:
+  - entity: sensor.filter_days_left
+    buttons:
+      - icon: mdi:air-filter
+        name: Reset
+        color: red
+        tap_action:
+          action: perform-action
+          perform_action: script.reset_filter_date
+          target: {}
+        show_if:
+          - conditions:
+              - field: state
+                operator: lte
+                value: '0'
 ```
 
 ### Example: a button that turns off every light in the area

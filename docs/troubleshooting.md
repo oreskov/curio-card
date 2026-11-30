@@ -39,6 +39,15 @@ Find the symptom, then read what usually causes it.
 | A section heading is missing | A section is only shown when an entity follows it. If **Grouping** is on, the groups replace your sections |
 | I cannot change the name of an entity found by the filter | Settings for one entity exist for entities you pick by hand. Pick the entity by hand if you need its own name or icon |
 
+## Media players
+
+| Symptom | Cause and fix |
+|---|---|
+| **Cover art instead of icon** is on, but the icon is shown | The player has no picture right now (a player that is off has none), or the picture cannot be loaded. Look at the player's attributes under *Developer tools → States*. The card uses `entity_picture_local` first and then `entity_picture`. An `entity_picture` that is a direct `http://` address (for example to a Music Assistant server) is blocked when you open Home Assistant over https, and cannot be reached from outside your network. Then only `entity_picture_local` works |
+| **Cover as background** shows nothing | It needs the same picture as the cover art. If the cover cannot be loaded, there is no background either |
+| The player's name is shown, not the title | **Track title as main text** has to be on, for the card or for this player under **Customise per entity**. The player must be on and have a `media_title` attribute |
+| Play/pause is not larger | The button has to be chosen under **Buttons → Controls**, and **Emphasise play/pause** has to be on. It is only filled while the player is playing |
+
 ## Colours and animation
 
 | Symptom | Cause and fix |
@@ -59,6 +68,7 @@ Find the symptom, then read what usually causes it.
 | A device's own button (for example a player's favorite button) is not shown | **Buttons → The device's own choices, numbers and buttons** must be on. The button must belong to the same device as the entity, and must not be marked as configuration or diagnostic in Home Assistant, or be a restart or update button. Only four of the device's own controls are shown per item; buttons come first unless you changed the order |
 | A device's own button lights up when pressed, but nothing happens (Home Assistant's log may say "This feature is not supported") | The card only sends the press (`button.press`); it cannot tell whether the action worked. Try the same button in Home Assistant under *Settings → Devices*. If it fails there too, the cause is the integration, not the card. The Music Assistant favorite button, for example, fails when the current track cannot be found as an item in the library (some streams and radio stations) |
 | A device's own button does not stay lit after a press | By design: it lights up for about a second and a half. A button has no on/off state in Home Assistant, so the card cannot show whether the action worked. The light can be turned off with **Device buttons: light up when pressed** |
+| One of my own buttons is missing | If the button has **Show only if** rules, it is shown only while at least one of them matches. Check the rules, or remove them to see the button again |
 | An entity has no buttons, although the card has | **Hide all buttons** is set on that entity, or the entity has its own list of buttons, which replaces the card's |
 | A slider closes by itself | **Close control automatically after** is set. Set it to 0 to keep the slider open until you press ✕ |
 | The switch on a media player is off while it is paused, but a tap turns the player off | The switch shows the state *on* only while the player plays. For a player that can be turned on and off, a tap switches it off. This is a known limitation |

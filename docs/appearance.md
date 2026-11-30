@@ -65,6 +65,46 @@ Choose **None** for no secondary line.
 
 ![Big value on tiles](images/appearance-big-value.webp)
 
+## Media players
+
+Four settings for media players. They are off by default. Each can also be turned on for one player under **Customise per entity → Add override…**, and other entities ignore them.
+
+| Setting | What it does |
+|---|---|
+| **Cover art instead of icon** | Shows the cover picture where the icon sits, at the size of the icon. If the player has no picture, or it cannot be loaded, the icon is shown. Needs **Show icon** |
+| **Track title as main text** | The title of the track is shown instead of the player's name, with the artist on the line under it. A player that is off, or has no title, shows its name. **Big value** does not apply to the item while this is on |
+| **Cover as background** | A faint, blurred copy of the cover behind the item: *Off*, *Low*, *Medium* or *High* |
+| **Emphasise play/pause** (under **Buttons**) | The Play/pause button is larger and filled with the item's colour while the player is playing. The button has to be chosen under **Buttons → Controls** |
+
+![Media players with cover art, title, a larger play/pause button and a blurred background](images/appearance-media-player.webp)
+
+```yaml
+type: custom:curio-card
+layout: list
+icon_size: l
+show_switch: false
+media_cover: true
+media_title_as_name: true
+media_play_emphasis: true
+media_cover_bg: medium
+secondary_info: []
+controls:
+  - media_prev
+  - media_play_pause
+  - media_next
+  - media_mute
+entities:
+  - media_player.living_room
+```
+
+Some details:
+
+- The picture is taken from the player's `entity_picture_local` first, which Home Assistant serves itself, and then from `entity_picture`. A direct `http://` address, for example to a Music Assistant server, is blocked by the browser when you open Home Assistant over https, and then the icon is shown. See [Troubleshooting](troubleshooting.md#media-players)
+- The cover has the size of the icon, so use **Icon size** to make it larger. It is round like the icon, and has square corners with the *Square* shape
+- With **Track title as main text** the artist always stands first on the secondary line. Choose *None* under **Secondary information** to show only the artist, or add other information after it. *Media player: artist and title* then shows only the artist, so the title is not shown twice
+- A colour rule that rotates the icon (*Rotation (icon only)*) does not rotate the cover
+- **Cover as background** only adds an image behind the item. The border, the colour and the size of the item stay as they are
+
 ## The card around the items
 
 | Setting | What it does |

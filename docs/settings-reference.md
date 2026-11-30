@@ -61,6 +61,9 @@ Defaults marked with a layout in brackets depend on the layout. **Per entity** m
 | `secondary_info` | Secondary information | `state` (none in chips) | yes |
 | `big_value` | Big value | `false` | yes |
 | `secondary_attribute` | Attribute name | empty | yes |
+| `media_cover` | Cover art instead of icon | `false` | yes |
+| `media_title_as_name` | Track title as main text | `false` | yes |
+| `media_cover_bg` | Cover as background | `off` | yes |
 | `card_plain` | No card style | `false` |  |
 | `card_opacity` | Card opacity | 100 |  |
 | `hide_border` | Hide border | `false` |  |
@@ -92,6 +95,7 @@ Defaults marked with a layout in brackets depend on the layout. **Per entity** m
 | `button_size` | Button size | `auto` |  |
 | `buttons_position` | Button placement | `auto` | yes |
 | `button_color` | Button colour | empty |  |
+| `media_play_emphasis` | Emphasise play/pause | `false` | yes |
 | `controls_autoclose` | Close control automatically after (sec.) | 0 (off) |  |
 
 ## Status indicators
@@ -134,6 +138,6 @@ These are edited in their own place in the editor, not in the sections above.
 | `buttons` | Your own buttons | Buttons |
 | `buttons_order` | The order of the buttons, as a list of names (see [Controls and buttons](controls-and-buttons.md#where-the-buttons-sit-and-in-what-order)) | Buttons (Order of the buttons) |
 
-A button can carry `icon`, `name`, `color`, `tap_action`, `hold_action`, `double_tap_action` and `entity` (shows the control of a `select`, `input_select`, `number` or `input_number`; then `tap_action` is not used).
+A button can carry `icon`, `name`, `color`, `tap_action`, `hold_action`, `double_tap_action`, `show_if` (rules that decide when the button is shown, see [Controls and buttons](controls-and-buttons.md#show-a-button-only-sometimes)) and `entity` (shows the control of a `select`, `input_select`, `number` or `input_number`; then `tap_action` is not used).
 
 An entity written as an object can also carry `name`, `icon`, `color_rules`, `only_if`, `buttons`, `buttons_order`, `hide_buttons` and any setting marked *Per entity* above.
