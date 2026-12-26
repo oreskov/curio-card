@@ -1,4 +1,10 @@
-.DS_Store
-Thumbs.db
 node_modules/
 *.log
+.DS_Store
+Thumbs.db
+NOTES.md
+
+# work files, never in the repo
+test-scripts/
+skitser/
+design/
