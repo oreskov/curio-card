@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Curio Card v2 · testside med opdigtede data</title>
+<style>
+  :root { color-scheme: dark; --primary-text-color: #f2f2f2; --secondary-text-color: #9a9aa3; --card-background-color: #1c1c1e; }
+  body { margin: 0; background: radial-gradient(1100px 600px at 8% -10%, #22170f 0%, transparent 60%), radial-gradient(900px 600px at 100% 0%, #0f1a26 0%, transparent 55%), #0b0c0e; color: #ddd; font-family: Inter, system-ui, sans-serif; min-height: 100vh; }
+  header { position: sticky; top: 0; z-index: 10; padding: 14px 28px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: rgba(0,0,0,.55); backdrop-filter: blur(16px); border-bottom: 1px solid rgba(255,255,255,.06); }
+  header h1 { font-size: 16px; margin: 0 auto 0 0; font-weight: 600; }
+  header button { background: #1c1d20; color: #ddd; border: 1px solid #333; border-radius: 10px; padding: 7px 13px; cursor: pointer; font: inherit; font-size: 13px; }
+  header button.on { background: #ee9b5d; color: #1a1009; border-color: #ee9b5d; font-weight: 600; }
+  main { padding: 24px 28px 80px; max-width: 1500px; margin: 0 auto; }
+  .dash { display: grid; grid-template-columns: repeat(12, 1fr); gap: 20px; align-items: start; }
+  .s7 { grid-column: span 7; } .s5 { grid-column: span 5; } .s12 { grid-column: span 12; } .s4 { grid-column: span 4; } .s8 { grid-column: span 8; } .s6 { grid-column: span 6; }
+  @media (max-width: 1100px) { .dash > * { grid-column: span 12 !important; } }
+  h2 { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: #8a847c; margin: 34px 0 12px; font-weight: 500; }
+  .edwrap { display: grid; grid-template-columns: minmax(380px, 560px) 1fr; gap: 24px; align-items: start; }
+  .edbox { background: #1c1c1e; border-radius: 18px; padding: 18px; border: 1px solid rgba(255,255,255,.06); }
+  pre { background: #111214; border: 1px solid rgba(255,255,255,.06); border-radius: 12px; padding: 12px; font-size: 11.5px; color: #9fb0bf; white-space: pre-wrap; max-height: 300px; overflow: auto; }
+  @media (max-width: 1000px) { .edwrap { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Curio Card v2 · testside med opdigtede data</h1>
+  <button data-theme="glass" class="on">Glas</button>
+  <button data-theme="aurora">Nordlys</button>
+  <button data-theme="pulse">Puls</button>
+  <button data-theme="instrument">Instrument</button>
+  <button data-theme="thermal">Termisk</button>
+</header>
+<main>
+  <div class="dash" id="dash"></div>
+  <h2>Editoren</h2>
+  <div class="edwrap">
+    <div class="edbox"><curio-card-editor id="ed"></curio-card-editor></div>
+    <div><curio-card id="edprev"></curio-card><pre id="yaml"></pre></div>
+  </div>
+</main>
+
+<script>
+/* ---------------- fallback icons (HA draws these itself) ---------------- */
+const P = {
+  light: 'M9 18h6M10 21.5h4M12 2.5a6.5 6.5 0 0 0-3.8 11.8c.5.4.8 1 .8 1.7v.5h6V16c0-.7.3-1.3.8-1.7A6.5 6.5 0 0 0 12 2.5z',
+  battery: 'M9 4h6v2h1a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h1z',
+  door: 'M3.5 21h17M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M14 12h.5',
+  window: 'M4 3h16v18H4zM12 3v18M4 12h16',
+  lock: 'M5 10.5h14V21H5zM8 10.5V7a4 4 0 0 1 8 0v3.5',
+  vacuum: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 3v3',
+  media: 'M4 9.5h3.5L12 5.5v13l-4.5-4H4zM16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11',
+  thermo: 'M14 14.6V5a2 2 0 0 0-4 0v9.6a4 4 0 1 0 4 0z',
+  drop: 'M12 3l5.4 5.6a7.6 7.6 0 1 1-10.8 0z',
+  cover: 'M3.5 3.5h17M5 3.5v10h14v-10M5 7h14M5 10.3h14M12 13.5v4',
+  bolt: 'M13 2L4.5 13.5H12L11 22l8.5-11.5H12z',
+  climate: 'M12 2v20M4.9 7l14.2 10M4.9 17L19.1 7',
+  fan: 'M12 12m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0M12 10c0-4 1-7 4-7s2 5-4 7M14 12c4 0 7 1 7 4s-5 2-7-4M12 14c0 4-1 7-4 7s-2-5 4-7M10 12c-4 0-7-1-7-4s5-2 7 4',
+  switch: 'M7 7h10a5 5 0 0 1 0 10H7A5 5 0 0 1 7 7zM16 12m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
+  scene: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z',
+  person: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
+  shield: 'M12 21.5s7.5-3.6 7.5-9.6V5.2L12 2.5 4.5 5.2v6.7c0 6 7.5 9.6 7.5 9.6z',
+  dot: 'M12 12m-4 0a4 4 0 1 0 8 0a4 4 0 1 0-8 0',
+};
+function pathFor(so, icon) {
+  if (icon) { for (const k in P) if (icon.includes(k)) return P[k]; if (icon.includes('lightbulb')) return P.light; if (icon.includes('speaker')) return P.media; if (icon.includes('flash')) return P.bolt; if (icon.includes('bell')) return P.shield; if (icon.includes('creation')) return P.scene; if (icon.includes('thermometer')) return P.thermo; }
+  if (!so) return P.dot;
+  const d = so.entity_id.split('.')[0], dc = so.attributes.device_class;
+  if (d === 'light') return P.light; if (d === 'media_player') return P.media; if (d === 'lock') return P.lock; if (d === 'vacuum') return P.vacuum;
+  if (d === 'cover') return P.cover; if (d === 'climate') return P.climate; if (d === 'fan') return P.fan; if (d === 'switch' || d === 'input_boolean') return P.switch;
+  if (d === 'scene' || d === 'script') return P.scene; if (d === 'person') return P.person; if (d === 'alarm_control_panel') return P.shield;
+  if (dc === 'battery') return P.battery; if (dc === 'door' || dc === 'garage_door') return P.door; if (dc === 'window') return P.window; if (dc === 'temperature') return P.thermo;
+  if (dc === 'humidity') return P.drop; if (dc === 'power' || dc === 'energy' || dc === 'monetary') return P.bolt;
+  return P.dot;
+}
+class FakeIcon extends HTMLElement {
+  set stateObj(v) { this._so = v; this.r(); } get stateObj() { return this._so; }
+  set icon(v) { this._ic = v; this.r(); } get icon() { return this._ic; }
+  set hass(v) {}
+  connectedCallback() { this.r(); }
+  r() { const s = 'var(--mdc-icon-size, 20px)'; this.innerHTML = `<svg viewBox="0 0 24 24" style="width:${s};height:${s};display:block" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${pathFor(this._so, this._ic)}"/></svg>`; }
+}
+customElements.define('ha-state-icon', FakeIcon);
+customElements.define('ha-icon', class extends FakeIcon {});
+
+/* ---------------- test data ---------------- */
+const now = Date.now();
+const iso = (m) => new Date(now - m * 60000).toISOString();
+const S = {};
+const add = (id, state, attributes = {}, ago = 30) => (S[id] = { entity_id: id, state: String(state), attributes, last_changed: iso(ago), last_updated: iso(ago) });
+add('input_select.lydmiljo', 'Regn', { friendly_name: 'Lydmiljø', icon: 'mdi:playlist-play', options: ['Regn', 'Bølger', 'Skov', 'Pejs', 'Hvid støj', 'Slukket'] });
+add('input_select.musikvalg', 'Rap', { friendly_name: 'Musikvalg', icon: 'mdi:playlist-music', options: ['Pop', 'Rap', 'Rock', 'Jazz', 'Klassisk', 'Elektronisk', 'Lounge'] });
+add('light.stue', 'on', { friendly_name: 'Stue', brightness: 204, color_mode: 'color_temp', color_temp_kelvin: 2700, min_color_temp_kelvin: 2000, max_color_temp_kelvin: 6500, supported_color_modes: ['color_temp', 'hs'] });
+add('light.kokken', 'on', { friendly_name: 'Køkken', brightness: 255, color_mode: 'color_temp', color_temp_kelvin: 4800, min_color_temp_kelvin: 2000, max_color_temp_kelvin: 6500, supported_color_modes: ['color_temp'] });
+add('light.kontor', 'on', { friendly_name: 'Kontor lysbar', brightness: 115, color_mode: 'hs', hs_color: [272, 80], rgb_color: [160, 60, 255], supported_color_modes: ['hs', 'color_temp'], min_color_temp_kelvin: 2000, max_color_temp_kelvin: 6500 });
+add('light.sovevaerelse', 'off', { friendly_name: 'Soveværelse', supported_color_modes: ['brightness'] });
+add('light.have', 'on', { friendly_name: 'Gulvlampe have', brightness: 255, color_mode: 'hs', hs_color: [103, 90], rgb_color: [120, 255, 40], supported_color_modes: ['hs'] });
+add('switch.havelamper', 'on', { friendly_name: 'Havelamper' });
+add('media_player.stue', 'playing', { friendly_name: 'Stuens højttaler', media_title: 'Harbour Lights', media_artist: 'Nordhaven', volume_level: 0.38, media_duration: 488, media_position: 132, media_position_updated_at: iso(0), supported_features: 152463,
+  entity_picture: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff7a59"/><stop offset=".5" stop-color="#c2417a"/><stop offset="1" stop-color="#4b2a8a"/></linearGradient></defs><rect width="100" height="100" fill="url(#g)"/><circle cx="34" cy="30" r="22" fill="#fff" opacity=".18"/></svg>') });
+add('media_player.kokken', 'paused', { friendly_name: 'Køkken', media_title: 'Morning Coffee', media_artist: 'P3', volume_level: 0.2, supported_features: 152463 });
+add('binary_sensor.hoveddor', 'on', { friendly_name: 'Hoveddør', device_class: 'door' }, 4);
+add('binary_sensor.vindue_bad', 'off', { friendly_name: 'Vindue, bad', device_class: 'window' });
+add('binary_sensor.bagdor', 'off', { friendly_name: 'Bagdør', device_class: 'door' });
+add('lock.hoveddor', 'locked', { friendly_name: 'Lås, hoveddør' });
+add('vacuum.robot', 'cleaning', { friendly_name: 'Støvsuger', battery_level: 84, supported_features: 16383 });
+add('alarm_control_panel.hjem', 'disarmed', { friendly_name: 'Alarm' });
+add('cover.stue', 'open', { friendly_name: 'Gardin, stue', current_position: 70, supported_features: 15 });
+add('climate.stue', 'heat', { friendly_name: 'Varme, stue', current_temperature: 21.4, temperature: 22, hvac_action: 'heating', min_temp: 5, max_temp: 30, target_temp_step: 0.5 });
+add('fan.kontor', 'on', { friendly_name: 'Ventilator', percentage: 60, supported_features: 1 });
+const rooms = [['stue', 'Stue', 22.1, 44], ['kokken', 'Køkken', 21.7, 51], ['kontor', 'Kontor', 22.6, 40], ['sovevaerelse', 'Soveværelse', 19.4, 47], ['bad', 'Badeværelse', 23.8, 63], ['entre', 'Entré', 21.3, 42]];
+rooms.forEach(([id, n, t, h]) => { add(`sensor.${id}_temperatur`, t, { friendly_name: n, device_class: 'temperature', unit_of_measurement: '°C' }); add(`sensor.${id}_fugt`, h, { friendly_name: n + ' fugt', device_class: 'humidity', unit_of_measurement: '%' }); });
+[['dorsensor', 'Dørsensor, bagdør', 9], ['rogalarm', 'Røgalarm', 18], ['telefon', 'Telefon', 44], ['termostat', 'Termostat', 62], ['tablet', 'Tablet', 80], ['fjernbetjening', 'Fjernbetjening', 96]]
+  .forEach(([id, n, v]) => add(`sensor.${id}_batteri`, v, { friendly_name: n, device_class: 'battery', unit_of_measurement: '%' }));
+add('sensor.elpris', 2.78, { friendly_name: 'Pris nu', device_class: 'monetary', unit_of_measurement: 'kr/kWh' });
+add('sensor.skrivebord_effekt', 142, { friendly_name: 'Skrivebord', device_class: 'power', unit_of_measurement: 'W' });
+add('sensor.vaskemaskine_effekt', 1840, { friendly_name: 'Vaskemaskine', device_class: 'power', unit_of_measurement: 'W' });
+add('sensor.forbrug_i_dag', 14.2, { friendly_name: 'Forbrug i dag', device_class: 'energy', unit_of_measurement: 'kWh' });
+add('scene.hyggelys', 'unknown', { friendly_name: 'Hyggelys' });
+add('person.mikkel', 'home', { friendly_name: 'Mikkel' });
+
+const areas = { stue: { area_id: 'stue', name: 'Stue' }, kokken: { area_id: 'kokken', name: 'Køkken' }, kontor: { area_id: 'kontor', name: 'Kontor' }, sovevaerelse: { area_id: 'sovevaerelse', name: 'Soveværelse' }, bad: { area_id: 'bad', name: 'Badeværelse' }, entre: { area_id: 'entre', name: 'Entré' } };
+const entities = {};
+const areaOf = { 'light.stue': 'stue', 'light.kokken': 'kokken', 'light.kontor': 'kontor', 'light.sovevaerelse': 'sovevaerelse', 'media_player.stue': 'stue', 'media_player.kokken': 'kokken', 'cover.stue': 'stue', 'vacuum.robot': 'kokken', 'fan.kontor': 'kontor', 'sensor.skrivebord_effekt': 'kontor', 'climate.stue': 'stue', 'binary_sensor.hoveddor': 'entre', 'lock.hoveddor': 'entre', 'binary_sensor.vindue_bad': 'bad', 'sensor.dorsensor_batteri': 'entre', 'sensor.rogalarm_batteri': 'entre', 'sensor.termostat_batteri': 'sovevaerelse', 'sensor.tablet_batteri': 'stue', 'sensor.fjernbetjening_batteri': 'stue' };
+rooms.forEach(([id]) => { areaOf[`sensor.${id}_temperatur`] = id; areaOf[`sensor.${id}_fugt`] = id; });
+for (const id in S) entities[id] = { entity_id: id, area_id: areaOf[id] ?? null, labels: [] };
+add('button.stue_favorit', 'unknown', { friendly_name: 'Stuens højttaler Favorit', icon: 'mdi:heart' });
+add('button.stue_genstart', 'unknown', { friendly_name: 'Stuens højttaler Genstart', device_class: 'restart' });
+add('select.stue_lydprofil', 'Musik', { friendly_name: 'Stuens højttaler Lydprofil', options: ['Musik', 'Film', 'Tale'] });
+for (const [id, cat] of [['button.stue_favorit', null], ['button.stue_genstart', 'config'], ['select.stue_lydprofil', null]]) entities[id] = { entity_id: id, device_id: 'dev_speaker', entity_category: cat, labels: [] };
+entities['media_player.stue'].device_id = 'dev_speaker';
+
+/* ---------------- fake hass ---------------- */
+const listeners = new Set();
+let hass;
+function makeHass() {
+  hass = {
+    states: { ...S }, entities, devices: { dev_speaker: { id: 'dev_speaker', name: 'Stuens højttaler' } }, areas, floors: {}, labels: {}, services: { media_player: { media_play: { target: {} }, shuffle_set: { target: {} } }, script: { musikvalg: { fields: { entity_id: { name: 'Entitet', selector: { entity: { domain: 'media_player' } } }, volume: { name: 'Volume', selector: { number: {} } }, flow: { name: 'Flow (tekst)', selector: { text: {} } } } } } }, language: 'da', locale: { language: 'da' },
+    formatEntityState(so) {
+      const m = { on: 'Tændt', off: 'Slukket', open: 'Åben', closed: 'Lukket', locked: 'Låst', unlocked: 'Ulåst', playing: 'Spiller', paused: 'Pause', cleaning: 'Gør rent', docked: 'I dock', home: 'Hjemme', not_home: 'Ude', disarmed: 'Frakoblet', heat: 'Varme', unknown: 'Ukendt', unavailable: 'Utilgængelig' };
+      const d = so.entity_id.split('.')[0];
+      if (d === 'binary_sensor') { const dc = so.attributes.device_class; if (['door', 'window', 'garage_door', 'opening'].includes(dc)) return so.state === 'on' ? 'Åben' : 'Lukket'; }
+      if (so.attributes.unit_of_measurement) return `${String(so.state).replace('.', ',')} ${so.attributes.unit_of_measurement}`;
+      return m[so.state] ?? so.state;
+    },
+    callService(domain, service, data) {
+      const id = data.entity_id; const so = S[id]; if (!so) return Promise.resolve();
+      const a = { ...so.attributes }; let st = so.state;
+      if (service === 'toggle') st = st === 'on' ? 'off' : 'on';
+      if (service === 'turn_on') { st = 'on'; if (data.brightness_pct) a.brightness = Math.round(data.brightness_pct * 2.55); if (data.color_temp_kelvin) { a.color_temp_kelvin = data.color_temp_kelvin; a.color_mode = 'color_temp'; delete a.rgb_color; } if (data.hs_color) { a.hs_color = data.hs_color; a.color_mode = 'hs'; a.rgb_color = hsToRgb(data.hs_color[0], data.hs_color[1]); } if (!a.brightness && domain === 'light') a.brightness = 255; }
+      if (service === 'turn_off') st = 'off';
+      if (service === 'select_option') st = data.option;
+      if (service === 'media_play_pause') st = st === 'playing' ? 'paused' : 'playing';
+      if (service === 'volume_set') a.volume_level = data.volume_level;
+      if (service === 'set_cover_position') { a.current_position = data.position; st = data.position ? 'open' : 'closed'; }
+      if (service === 'open_cover') { a.current_position = 100; st = 'open'; }
+      if (service === 'close_cover') { a.current_position = 0; st = 'closed'; }
+      if (service === 'set_percentage') { a.percentage = data.percentage; st = data.percentage ? 'on' : 'off'; }
+      if (service === 'set_temperature') a.temperature = data.temperature;
+      if (service === 'lock') st = 'locked'; if (service === 'unlock') st = 'unlocked';
+      if (service === 'start') st = 'cleaning'; if (service === 'pause') st = 'paused'; if (service === 'return_to_base') st = 'docked';
+      S[id] = { ...so, state: st, attributes: a, last_changed: new Date().toISOString(), last_updated: new Date().toISOString() };
+      setTimeout(push, 120);
+      return Promise.resolve();
+    },
+    callWS(msg) {
+      if (msg.type !== 'history/history_during_period') return Promise.resolve({});
+      const out = {};
+      msg.entity_ids.forEach((id, k) => {
+        const base = Number(S[id]?.state) || 0, pts = [];
+        const amp = Math.max(0.3, Math.abs(base) * 0.04);
+        for (let i = 0; i < 60; i++) pts.push({ s: String(base + Math.sin(i * 0.33 + k) * amp + Math.cos(i * 0.12 + k * 2) * amp * 0.7 - (i > 55 ? 0 : 0)), lu: (now - (60 - i) * 24 * 60000) / 1000 });
+        pts.push({ s: String(base), lu: now / 1000 });
+        out[id] = pts;
+      });
+      return Promise.resolve(out);
+    },
+    hassUrl: (p) => p,
+  };
+  return hass;
+}
+function hsToRgb(h, s) { const f = (n) => { const k = (n + h / 60) % 6; return Math.round(255 * (1 - (s / 100) * Math.max(0, Math.min(k, 4 - k, 1)))); }; return [f(5), f(3), f(1)]; }
+function push() { makeHass(); document.querySelectorAll('curio-card, curio-card-editor').forEach((c) => (c.hass = hass)); }
+makeHass();
+
+/* ---------------- cards ---------------- */
+const c = (field, operator, value) => ({ field, operator, value });
+const CARDS = [
+  ['s12', { mode: 'separator', style: 'meter', motion: 'always', title: 'Stuen', icon: 'mdi:lightbulb', values: ['sensor.stue_temperatur', { count: 'light' }, 'sensor.skrivebord_effekt'], level_entity: 'sensor.skrivebord_effekt', level_max: 320 }],
+  ['s7', { title: 'Lys', filter: { include: [{ conditions: [c('domain', 'is', 'light')] }] } }],
+  ['s5', { entities: [{ entity: 'media_player.stue', buttons: [{ icon: 'mdi:heart', name: 'Favorit', color: 'pink', tap_action: { action: 'perform-action', perform_action: 'media_player.media_play', target: {} } }, { icon: 'mdi:shuffle', tap_action: { action: 'perform-action', perform_action: 'media_player.shuffle_set', data: { shuffle: true, entity_id: 'current' } } }] }], columns: 1 }],
+  ['s12', { title: 'Huset lige nu', layout: 'chips', entities: ['binary_sensor.hoveddor', 'lock.hoveddor', 'vacuum.robot', 'sensor.vaskemaskine_effekt', 'alarm_control_panel.hjem', 'binary_sensor.vindue_bad', 'person.mikkel', 'scene.hyggelys'] }],
+  ['s7', { title: 'Rum', layout: 'grid', columns: 3, filter: { include: [{ conditions: [c('domain', 'is', 'sensor'), c('device_class', 'is', 'temperature')] }] } }],
+  ['s5', { title: 'Batterier', layout: 'list', sort_by: 'state', filter: { include: [{ conditions: [c('device_class', 'is', 'battery')] }] }, color_rules: [{ conditions: [c('state', 'lt', '15')], animation: 'pulse' }] }],
+  ['s7', { title: 'Hjemmet', layout: 'list', group_by: 'area', entities: ['cover.stue', 'light.stue', 'media_player.kokken', 'vacuum.robot', 'climate.stue', 'fan.kontor', 'sensor.skrivebord_effekt'] }],
+  ['s7', { title: 'Spillelister', columns: 2, entities: ['input_select.lydmiljo', { entity: 'input_select.musikvalg', tap_action: { action: 'none' }, buttons: [
+    { icon: 'mdi:desk', name: 'Kontoret', color: 'accent', tap_action: { action: 'perform-action', perform_action: 'script.musikvalg', target: {}, data: { volume: 0.2, entity_id: ['media_player.kontor'] } } },
+    { icon: 'mdi:fridge', name: 'Køkkenet', color: 'accent', tap_action: { action: 'perform-action', perform_action: 'script.musikvalg', target: {}, data: { volume: 0.2, entity_id: ['media_player.kokken'] } } },
+    { entity: 'input_select.lydmiljo', icon: 'mdi:weather-rainy', color: 'teal' }] }] }],
+  ['s5', { title: 'Valg', layout: 'list', entities: ['input_select.lydmiljo', 'input_select.musikvalg'] }],
+  ['s5', { title: 'Strøm og klima', entities: ['sensor.elpris', 'sensor.forbrug_i_dag', 'climate.stue', 'cover.stue'], columns: 2 }],
+];
+let theme = new URLSearchParams(location.search).get('theme') || 'glass';
+function build() {
+  const dash = document.getElementById('dash');
+  dash.innerHTML = '';
+  CARDS.forEach(([span, cfg]) => {
+    const el = document.createElement('curio-card');
+    el.className = span;
+    el.setConfig({ type: 'custom:curio-card', theme, ...cfg });
+    el.hass = hass;
+    dash.appendChild(el);
+  });
+  edCfg = { ...edCfg, theme };
+  setEd(edCfg);
+  document.querySelectorAll('header button').forEach((b) => b.classList.toggle('on', b.dataset.theme === theme));
+}
+let edCfg = { type: 'custom:curio-card', title: 'Lys der er tændt', filter: { include: [{ conditions: [c('domain', 'is', 'light'), c('state', 'is', 'on')] }] } };
+const ed = document.getElementById('ed'), prev = document.getElementById('edprev');
+function setEd(cfg) { ed.setConfig(cfg); ed.hass = hass; prev.setConfig(cfg); prev.hass = hass; document.getElementById('yaml').textContent = JSON.stringify(cfg, null, 2); }
+ed.addEventListener('config-changed', (e) => { edCfg = e.detail.config; prev.setConfig(edCfg); prev.hass = hass; ed.setConfig(edCfg); document.getElementById('yaml').textContent = JSON.stringify(edCfg, null, 2); });
+document.querySelectorAll('header button').forEach((b) => b.addEventListener('click', () => { theme = b.dataset.theme; history.replaceState(null, '', '?theme=' + theme); build(); }));
+document.addEventListener('hass-more-info', (e) => console.log('more-info', e.detail.entityId));
+document.addEventListener('hass-action', (e) => { window.lastAction = e.detail; console.log('hass-action', JSON.stringify(e.detail)); });
+</script>
+<script type="module">
+  import '../dist/curio-card.js';
+  build();
+  const step = new URLSearchParams(location.search).get('step');
+  if (step) setTimeout(() => { ed._step = step; }, 50);
+  if (location.hash === '#ed') document.getElementById('dash').style.display = 'none';
+</script>
+</body>
+</html>
