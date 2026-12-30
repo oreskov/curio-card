@@ -4,9 +4,10 @@ Every key you can write in YAML, with its default. You never need this page to u
 
 - [The card](#the-card)
 - [Welcome](#welcome)
+- [Messages](#messages)
 - [Separator](#separator)
 
-`mode: welcome` and `mode: separator` make the card one of the other two kinds. Without `mode` it is the ordinary card.
+`mode: welcome`, `mode: messages`, `mode: separator` and `mode: cards` make the card one of the other kinds. The last one has its keys in [Other cards](other-cards.md#the-keys). Without `mode` it is the ordinary card.
 
 ## The card
 
@@ -46,7 +47,7 @@ Every key you can write in YAML, with its default. You never need this page to u
 | `summary_color` | theme |  | The colour of the summary: a name such as `red` or `accent`, or any CSS colour. It still turns red while something needs attention |
 | `summary_text` | |  | Your own words in the summary. `{count}` is how many are on or active, `{total}` how many the card shows, for example `"{count} lights are on"` |
 | `summary_text_one` | |  | The same when just one is on, for example `"{count} light is on"`. Left out, `summary_text` is used |
-| `summary_size` | `auto` |  | `auto` follows the title, or `s`, `m`, `l` or `xl` |
+| `summary_size` | `auto` |  | `auto` follows the title’s size, and gets a little smaller where that keeps it on the title’s line. Or `s`, `m`, `l` or `xl` |
 | `summary_tap` | `none` |  | `all_off`: a tap on the summary turns off what is on, after a second tap. A player without a power button is stopped or paused instead |
 | `title_buttons` |  |  | Buttons on the title’s line, see [below](#a-button-in-title_buttons) |
 | `title_buttons_pos` | `after` |  | `after` or `before` the summary, for the buttons without a `place` of their own |
@@ -163,12 +164,13 @@ See [Buttons and controls](buttons.md) for what they do.
 | `buttons_align` | `auto` | yes | Tiles and grid: `auto` follows `text_align`, or `left`, `center`, `right`. `inline` puts them on the name’s row in tiles |
 | `button_layout` |  |  | Where the buttons stand, per type: lines with the lanes `left`, `center` and `right`, each a list of button ids |
 | `button_rows` |  | only | The same lines for one entity. Wins over `button_layout` |
-| `button_look` |  | yes | Per type and button: `name`, `icon`, `show` (`both`, `icon` or `text`), `hidden`, `for` and `not_for`. On one entity it is per button only |
+| `button_look` |  | yes | Per type and button: `name`, `icon`, `show` (`both`, `icon` or `text`), `hidden`, `show_if` (rules, the button is shown while one of them matches), `for` and `not_for`. On one entity it is per button only |
 | `buttons_order` |  | yes | The older way to order one line of buttons. `button_layout` takes its place the first time you move a button in the editor |
 | `device_controls` | `false` | yes | Buttons and choices of the same device, at most four. On Music Assistant players also Autoplay and Crossfade |
 | `device_numbers` |  | only | On one entity: numbers of the same device, as a list of entity ids |
 | `device_switches` |  | only | On one entity: switches of the same device, as a list of entity ids. They are lit while on |
 | `media_compact` | `false` | yes | Players: a small cover and every button on one line |
+| `media_cover` | `calm` in tiles, `none` in list and grid | yes | Players: the colours of the cover behind the player: `none`, `calm` or `strong` |
 | `media_time` | `auto` | yes | Players: `auto`, `show` or `hide` the time |
 | `media_skip` | `auto` | yes | Films and series, on players that can jump in time: `auto`, `seconds`, `tracks` or `both`. See [Films, series and TV](media-players.md#films-series-and-tv) |
 
@@ -192,13 +194,13 @@ All of them use Home Assistant’s own format. See [What a tap does](buttons.md#
 | `for` | everyone | yes | Only these see it, by name or user id |
 | `not_for` |  | yes | Everyone but these see it |
 | `looks` |  |  | What a person has of their own: `theme`, `scheme`, `color_mode`, `color` and `title`. See [For each person](for-each-person.md) |
-| `reveal` |  |  | Lets a button show and hide the card: `name`, `start`, `turns` and `remember`. See [Show and hide cards](show-and-hide.md) |
+| `reveal` |  |  | Lets a button show and hide the card: `name`, `within`, `start`, `turns` and `remember`. See [Show and hide cards](show-and-hide.md) |
 
 #### The line under the name
 
-`secondary_info` takes these, in the order you want: `state`, `area`, `last_changed`, `battery`, `brightness`, `kelvin`, `cover_position`, `cover_tilt`, `fan_speed`, `climate_temps`, `climate_action`, `vacuum_fan`, `media_title`, `media_volume`, `attribute` (with `secondary_attribute`), `entity` (with `secondary_entity`), and from the same device `dev_status`, `dev_signal`, `dev_power`, `dev_energy`, `dev_temperature` and `dev_humidity`.
+`secondary_info` takes these, in the order you want: `state`, `area`, `last_changed`, `battery`, `brightness`, `kelvin`, `color`, `cover_position`, `cover_tilt`, `fan_speed`, `climate_temps`, `climate_action`, `vacuum_fan`, `media_title`, `media_volume`, `attribute` (with `secondary_attribute`), `entity` (with `secondary_entity`), and from the same device `dev_status`, `dev_signal`, `dev_power`, `dev_energy`, `dev_temperature` and `dev_humidity`.
 
-A part that says the same as the large value is left out.
+Everything you choose is shown, also when the item already shows the same value beside it. Only the line the card makes by itself leaves out repeats. A light shines either in a shade of white or in a colour: with both `kelvin` and `color`, the line shows the one that fits right now.
 
 #### The ids of the controls
 
@@ -257,7 +259,7 @@ See [Welcome](welcome.md) for how the parts work together.
 | `size` | `normal` | `normal` or `compact` |
 | `blocks` | see [Blocks](welcome.md#blocks) | The blocks, in order. Each is a name, or an object with `type` |
 | `sky` | `day` | `day` follows the sun, `calm` has only day and night, `dawn`, `noon`, `dusk` and `night` never change, and `none` is the theme’s own background |
-| `sky_motion` | `normal` | `normal`, `slow` or `none`: clouds, rain, snow and northern lights |
+| `sky_motion` | `normal` | `normal`, `slow` or `none`: clouds, rain, snow, lightning and northern lights |
 | `sky_weather` | `true` | The weather in the sky |
 | `stars` | `true` | Stars at night |
 | `house` | `true` | The house on the horizon |
@@ -368,6 +370,44 @@ See [Welcome](welcome.md) for how the parts work together.
 | `tap_action` | opens the entity | What a press does |
 | `for`, `not_for` | everyone | Who sees it |
 
+## Messages
+
+See [Messages](messages.md) for how it works.
+
+| Key | Default | Description |
+|---|---|---|
+| `mode` | | `messages` |
+| `messages` | | The messages. Each is the name of a [ready-made one](messages.md#the-ready-made-ones), or an object as below |
+| `theme` | `glass` | As on the card |
+| `scheme` | `auto` | As on the card |
+| `look` | `card` | `card`, `bare` (without a card) or `small` |
+| `when_ok` | no room | `say` keeps a quiet line when all is well |
+| `ok_text` | written by the card | The words on that line |
+| `color` | the theme’s | The accent |
+| `card_opacity`, `card_radius`, `hide_border`, `hide_shadow` | | As on the card |
+| `looks` | | What a person has of their own: `theme`, `scheme` and `color` |
+| `for`, `not_for`, `reveal` | | As on the card |
+
+### One message
+
+| Key | Default | Description |
+|---|---|---|
+| `kind` | `own` | `lamp`, `open`, `garage`, `lock`, `battery`, `danger`, `machine`, `gone` or `own`. What you leave out below comes from the ready-made one |
+| `rules` | by kind | When it is shown |
+| `machine` | | For `machine`: the sensor that tells when it is done |
+| `tone` | by kind | `info`, `good`, `warn` or `urgent` |
+| `text` | written by the card | `{name}`, `{state}` and `{time}` can be used, and `{names}` and `{count}` when several are gathered |
+| `sub` | how long it has lasted | The small line. Your own words, or `false` for none |
+| `icon` | by kind | The icon |
+| `solved` | written by the card | What it says when it is solved. `{name}` and `{state}` can be used. `false` for nothing |
+| `wait` | `00:00:30` | How long it must have been so before it is shown, on top of any time in the rules. `00:01:00` for `lamp`, and `0` for `urgent` |
+| `join` | by kind | Several that match become one message |
+| `buttons` | by kind | [Buttons](#a-button-on-a-separator-or-in-the-welcome) on the message. An empty list takes the ready-made one away |
+| `done_button` | by kind | The words on a button that says it is taken care of. `false` for none |
+| `dismiss` | `true` | `false` takes the cross away |
+| `tap_action` | opens the entity | What a press does |
+| `for`, `not_for` | everyone | Who sees it |
+
 ## Separator
 
 See [Separators](separators.md) for what they look like.
@@ -379,6 +419,7 @@ See [Separators](separators.md) for what they look like.
 | `scheme` | `auto` | As on the card |
 | `style` | from what is filled in | `line`, `heading` or `meter` |
 | `title`, `subtitle`, `icon` | | For `heading` and `meter` |
+| `title_follow` | `false` | Takes the title and icon of the card its buttons show. See [A title that follows the card](separators.md#a-title-that-follows-the-card) |
 | `title_size` | by theme | Size of the title in px |
 | `align` | `left` | `left`, `center` or `right`: the title, or a line that does not fill the width |
 | `long_text` | `scroll` | `truncate` ends a long title in … instead |
@@ -421,6 +462,7 @@ See [Separators](separators.md) for what they look like.
 | `buttons_place` | `center` | `left`, `center`, `right` or `spread`. Not in a meter |
 | `buttons_look` | `both` | `both`, `icon` or `name`. Without room for the names the icons are shown, and then the last buttons go under **···** |
 | `buttons_state` | `false` | The state after the name |
+| `two_lines` | `false` | The title always has a line of its own above the buttons |
 | `buttons_spill` | `true` | A button that is on colours the line around it |
 
 ### A button on a separator or in the welcome
@@ -434,6 +476,7 @@ See [Separators](separators.md) for what they look like.
 | `show_if` | | Rules. The button is shown while one of them matches |
 | `show`, `state` | like the others | `both`, `icon` or `text`, and `true` or `false`, for this button alone |
 | `place` | like the others | `left`, `center` or `right`, for this button alone |
+| `area` | | The room it stands for, when the line follows the card it shows |
 | `menu` | | A list of buttons. The button then opens them as a menu. See below |
 | `for`, `not_for` | everyone | Who sees it |
 

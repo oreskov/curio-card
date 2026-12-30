@@ -83,6 +83,19 @@ You can [move, rename and hide](buttons.md#move-rename-and-hide) them, and choos
 
 A player that can be grouped has a button that opens a list of the other speakers. Tick the ones that should play along. The list holds players of the same kind, since Home Assistant can only group those.
 
+The button is there in tiles, list and grid. In a list you can place it before playback, by the volume or last, and in a grid first or last. It can be hidden, or shown only to some, like the other buttons. In YAML it is `media_group` under `button_look`, with `place` as `start`, `beside` or `end`:
+
+```yaml
+type: custom:curio-card
+layout: list
+entities:
+  - media_player.living_room
+  - media_player.kitchen
+button_look:
+  media:
+    media_group: { place: end, not_for: [Guest] }
+```
+
 ## More from the device
 
 `device_controls: true` shows the buttons and choices that belong to the same device, for example a favourite button.
@@ -101,6 +114,10 @@ entities:
 ```
 
 See [Buttons from the same device](buttons.md#buttons-from-the-same-device).
+
+## The cover as background
+
+The colours of the cover can fill the space behind the player. **Cover as background** (`media_cover`) is `none`, `calm` or `strong`, on the card or on one player. Tiles are calm from the start, and in a list or a grid you turn it on yourself. It works for music, films and TV.
 
 ## Colours
 

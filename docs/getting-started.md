@@ -36,7 +36,7 @@ filter:
 | Things to control | Lights that are on, Lights by room, Media players, Thermostats, Blinds and gates, Vacuums, Scenes |
 | Things to watch | Low batteries, Open doors and windows, Needs attention, Who is home, Motion, Not responding, Updates |
 | Numbers | Room temperatures, Power and energy, Humidity |
-| For the dashboard | [Welcome](welcome.md), [Separator](separators.md) |
+| For the dashboard | [Welcome](welcome.md), [Messages](messages.md), [Separator](separators.md), [Other cards](other-cards.md) |
 
 **Build my own** starts from scratch. A recipe sets what the card shows and keeps the look you have chosen. Changes to entities the new recipe can never show, and your own words in the summary, are removed together with the old content. If it replaced something you wanted to keep, press **Undo** right after.
 
@@ -84,6 +84,15 @@ The slider button beside an entity opens **Own settings**. There it can get its 
 
 Entities found by rules can have settings of their own too. The editor lists what the rules find right now, and you tap one to give it another name, icon or colour. **Names on the card** changes all the names at once, for example to the name of the room. See [Settings for the entities you find](rules.md#settings-for-the-entities-you-find).
 
+### Change the entity
+
+The entity’s id stands under its name. Press it, search, and choose another entity. This is handy when you have copied a card and only the player or the lamp should be another one.
+
+- Everything you have set for the entity stays: icon, colour, buttons, rules, place, and a name you have written. Without a name of your own, the card uses the new entity’s name.
+- Buttons and other settings on the same card that point at the old entity follow along. The [rules](rules.md) that find entities are not changed.
+- Buttons from the entity’s device are changed to the same ones on the new device. Those the new device doesn’t have are removed.
+- **Undo** under the entity puts it all back.
+
 ## Themes and layouts
 
 There are five themes, **Glass**, **Aurora**, **Pulse**, **Instrument** and **Thermal**, and four layouts.
@@ -111,6 +120,8 @@ The card and the editor follow the language in Home Assistant. Danish is used wh
 
 - [Welcome](welcome.md): a card that greets you and tells what is going on
 - [Separators](separators.md): lines and headings between your cards
-- [Menus](menus.md): a whole menu in one button
+- [Messages](messages.md): messages that appear when something needs you
+- [Menus](menus.md): a button that opens a list or a field for each room
+- [Other cards](other-cards.md): Home Assistant’s own cards and those you have installed, in one frame
 - [Buttons and controls](buttons.md): sliders, your own buttons and what a tap does
 - [All settings](all-settings.md): every key with its default

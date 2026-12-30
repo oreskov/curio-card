@@ -35,6 +35,8 @@ entities:
 
 **Sliders** open when you tap their button, so you do not hit them while scrolling. `sliders: always` keeps them open.
 
+A slider you open has round numbers under it, such as 25, 50 and 75 % or 3000 and 4000 K. Tap a number to set exactly that value. Colour sliders have none, and neither do sliders that are always open.
+
 They look like the card’s theme. **Slider style** under **Taps and buttons** borrows the bar of another theme, or gives you a simple filled one:
 
 ```yaml
@@ -113,7 +115,7 @@ filter:
 
 ## Move, rename and hide
 
-Under **Buttons on the card** in the editor you see every button as it stands. Each line has a left, a middle and a right lane. Drag a button to another lane, or tap it to move it, rename it, give it an icon, choose what it shows, or hide it. You choose whether it goes for this entity only or for all of its type. When you change it for all, it also goes for the buttons that come from each device. The editor tells you when an entity has a choice of its own, and you can let it follow the rest.
+Under **Buttons on the card** in the editor you see every button as it stands. Each line has a left, a middle and a right lane. Drag a button to another lane, or tap it to move it, rename it, give it an icon, choose what it shows, when it is shown, or hide it. You choose whether it goes for this entity only or for all of its type. When you change it for all, it also goes for the buttons that come from each device. The editor tells you when an entity has a choice of its own, and you can let it follow the rest.
 
 In YAML it is `button_layout` and `button_look` for a type, and `button_rows` and `button_look` on one entity:
 
@@ -130,6 +132,8 @@ button_look:
     vacuum_fan: { name: Suction }
     vacuum_locate: { hidden: true }
 ```
+
+With **Show only if** a button is only there while a rule matches. The rules are the same as on your own buttons, and in YAML the key is `show_if`. The rule is about the entity the button belongs to, unless you name another one. When the button goes, the others close up.
 
 ## Buttons from the same device
 

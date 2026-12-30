@@ -81,6 +81,7 @@ entities:
 |---|---|
 | Ordinary card | `theme`, `scheme`, `color_mode`, `color`, `title` |
 | Separator | Everything except the list of buttons, which is shared. Each button has its own **Who sees it?** |
+| Messages | `theme`, `scheme` and `color`. Each message has its own **Who sees it?** |
 | Welcome | `theme`, `scheme` and `color`. Greeting, sentence and people can have [other content](welcome.md#for-each-person) for one person |
 
 Theme and colours belong together: what you leave out is the theme’s own, not the shared one. A title you leave out is the shared one, and `title: null` means no title.

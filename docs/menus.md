@@ -1,6 +1,6 @@
 # Menus
 
-One button can hold a whole menu: every room in the house, the scenes for the evening, or the things only you need. It takes no more room than the button itself, and it opens in the same theme as the card.
+One button can open a menu with the rooms in the house, the scenes for the evening, or the things only you need. It takes no more room than the button itself, and it opens in the same theme as the card.
 
 <picture><source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: light)" srcset="images/menu-light-still.jpg"><source media="(prefers-reduced-motion: reduce)" srcset="images/menu-dark-still.jpg"><source media="(prefers-color-scheme: light)" type="image/avif" srcset="images/menu-light.avif"><source type="image/avif" srcset="images/menu-dark.avif"><source media="(prefers-color-scheme: light)" srcset="images/menu-light-still.jpg"><source srcset="images/menu-dark-still.jpg"><img src="images/menu-dark.avif" alt="A button opens a menu with eight rooms, two lamps are turned on, and another button opens a short list" width="100%"></picture>
 

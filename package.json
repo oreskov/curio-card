@@ -1,6 +1,6 @@
 {
   "name": "curio-card",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "A Home Assistant card for entities that change: dynamic lists with rules, five themes and a friendly visual editor",
   "type": "module",
   "scripts": {

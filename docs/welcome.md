@@ -173,9 +173,13 @@ blocks:
   - sun
 ```
 
+Would you rather have the messages somewhere else on the dashboard? Then there is [a card just for them](messages.md).
+
 ## The sun
 
-The sun follows its real way across the day, and the windows of the house light up when your lamps do. Clouds, rain and snow come when the weather is like that outside.
+The sun follows its real way across the day, and the windows of the house light up when your lamps do. The sky has the weather from outside: clouds, fog, rain, sleet, snow, hail and thunder. Rain and snow lean with the wind when your weather says where it comes from.
+
+<picture><source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: light)" srcset="images/weather-light-still.jpg"><source media="(prefers-reduced-motion: reduce)" srcset="images/weather-dark-still.jpg"><source media="(prefers-color-scheme: light)" type="image/avif" srcset="images/weather-light.avif"><source type="image/avif" srcset="images/weather-dark.avif"><source media="(prefers-color-scheme: light)" srcset="images/weather-light-still.jpg"><source srcset="images/weather-dark-still.jpg"><img src="images/weather-dark.avif" alt="The welcome in spring rain, summer thunder, autumn fog and winter snow" width="100%"></picture>
 
 - **The sun’s journey** (`journey: true`): press the sky, and the card travels through the next day and night and tells on the way
 - **Tells when the sun passes a moment** (`pass`): at dawn, sunrise, noon, sunset, dusk and midnight the card says a few words, and then all is as before

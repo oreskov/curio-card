@@ -127,6 +127,32 @@ A button can also open [a menu](menus.md) with more buttons, such as a page for 
 
 You can [copy a button](buttons.md#copy-a-button) from another card. A button can also [show or hide a card](show-and-hide.md), which makes a separator a fine row of tabs.
 
+### A title that follows the card
+
+When the buttons show and hide cards, the line can take the title and icon of the card that is out. Turn on **Follow the card shown** (`title_follow`). When no card is out, the line has its own title again.
+
+Give each button a room with `area`, and the numbers on the line are read in that room.
+
+```yaml
+type: custom:curio-card
+mode: separator
+style: heading
+title: Home
+title_follow: true
+two_lines: true
+buttons:
+  - name: Kitchen
+    icon: mdi:silverware-fork-knife
+    area: kitchen
+    tap_action: { action: fire-dom-event, curio: { card: Kitchen } }
+  - name: Living room
+    icon: mdi:sofa
+    area: living_room
+    tap_action: { action: fire-dom-event, curio: { card: Living room } }
+```
+
+With `two_lines` the title always has a line of its own above the buttons. Without it, that only happens where there is no room for both.
+
 ## For each person
 
 A separator can look different to each person. Theme and colours belong together: what you leave out is the theme’s own. Every other key you leave out follows the shared one, and `null` empties it.
