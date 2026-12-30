@@ -3,8 +3,8 @@ import { forgetRuns } from '../src/runs';
 import { guessStory, machineOf, readyMade, tellNow, tellsOf } from '../src/stories';
 import { stateText } from '../src/engine/model';
 /* mode: welcome. Who sees what, the times, the price, the sentence, what needs you now, and the sky through the year. */
-import { alertHits, ALERT_PRESETS, blocksOf, buildModel, clockSpot, contentFor, forViewer, hitsOf, hush, isHushed, joinNames, lampsOn, priceNow, priceSlots, priceAhead, guessPrice, roomsOf, roomList, sees, shortOf, skyOf, dateText, defaultTap, forScreen, guessOwner, weekOf, timeText, topicBits, type Block, type WelcomeConfig } from '../src/welcome-data';
-import { nightness, orbit, skyAt, SKINS } from '../src/welcome-scene';
+import { alertHits, ALERT_PRESETS, blocksOf, buildModel, clockSpot, contentFor, forViewer, hitsOf, hush, isHushed, joinNames, lampsOn, priceNow, priceSlots, priceAhead, guessPrice, roomsOf, roomList, sees, shortOf, skyOf, leanOf, dateText, defaultTap, forScreen, guessOwner, weekOf, timeText, topicBits, type Block, type WelcomeConfig } from '../src/welcome-data';
+import { nightness, orbit, skyAt, SKIES, SKINS, topAt } from '../src/welcome-scene';
 import { cardKind, switchKind } from '../src/editor/kinds';
 import { translator } from '../src/i18n';
 import { clock, takeWake } from '../src/engine/filter';
@@ -34,7 +34,7 @@ export async function run() {
   eq(blocksOf({ type: '', blocks: ['clock', { type: 'nope' } as any, null as any, { type: 'sun' }] }).map((x) => x.type), ['clock', 'sun'], 'unknown blocks are skipped');
 
   // times
-  eq([timeText(0, true), timeText(720, true), timeText(785, true), timeText(65, false), timeText(1440, false)], ['12:00 AM', '12:00 PM', '1:05 PM', '01:05', '00:00'], 'times');
+  eq([timeText(0, true), timeText(720, true), timeText(785, true), timeText(65, false), timeText(1440, false)], ['12:00\u00a0AM', '12:00\u00a0PM', '1:05\u00a0PM', '01:05', '00:00'], 'times');
 
   // lamps
   set('light.a', 'on'); set('light.b', 'off'); set('light.g', 'on', { entity_id: ['light.a', 'light.b'] }); set('switch.s', 'on');
@@ -47,6 +47,16 @@ export async function run() {
   eq([say(topicBits(hass, c, { type: 'weather' }, t, 'da')), say(topicBits(hass, c, { type: 'weather' }, en, 'en'))], ['Udenfor er det 6° og regnvejr.', 'Outside it is 6° and rainy.'], 'weather');
   set('weather.home', 'unavailable'); eq(topicBits(hass, c, { type: 'weather' }, t, 'da'), null, 'no weather, no words');
   eq(['clear-night', 'pouring', 'snowy', 'partlycloudy', 'made-up', undefined].map(skyOf), ['clear', 'pour', 'snow', 'few', 'clear', 'clear'], 'sky');
+  eq(['fog', 'windy', 'windy-variant', 'lightning', 'lightning-rainy', 'hail', 'snowy-rainy', 'cloudy', 'rainy', 'sunny', 'exceptional'].map(skyOf), ['fog', 'wind', 'gale', 'thunder', 'storm', 'hail', 'sleet', 'cloud', 'rain', 'clear', 'clear'], 'each weather has its own sky');
+  ok(!!SKIES.storm.bolt && SKIES.storm.fall === 'pour' && !!SKIES.thunder.bolt && !SKIES.thunder.fall && !SKIES.cloud.fall && SKIES.fog.mist === 1, 'what each sky does');
+  // how rain leans: the picture looks south, so wind from the west comes from the right and sends it to the left
+  const wind = (wind_speed: unknown, wind_bearing?: unknown, wind_speed_unit = 'm/s') => leanOf({ wind_speed, wind_bearing, wind_speed_unit });
+  ok(wind(8, 270) < -0.3 && wind(8, 90) > 0.3 && wind(8, 'W') === wind(8, 270) && wind(8, 'e') === wind(8, 90), 'rain leans with the wind');
+  eq([wind(36, 270, 'km/h'), wind(10, 270), wind(200, 270)], [wind(10, 270), -0.46, -0.62], 'units, and never flat');
+  eq([leanOf(), leanOf({ wind_speed: 'unknown' }), wind(0, 270), wind(8, 180)], [-0.12, -0.12, -0.02, -0.02], 'no wind sensor, no wind, and wind towards you');
+  ok(wind(8) === wind(8, 270), 'a speed without a direction');
+  // what stands on the horizon, for what falls on it: the house's ridge, its slope, the shed, the trees, and nothing beside them
+  eq([topAt(200, true, true), topAt(174, true, true)?.toFixed(1), topAt(258.5, true, true), topAt(141, true, true), topAt(288, true, true), topAt(60, true, true), topAt(200, false, true), topAt(141, true, false)], [82, '82.0', 92, 87, 88, undefined, undefined, undefined], 'roofs and trees');
 
   // your own thermometer, also while the weather service is away
   set('sensor.ude', '3.4'); const own = { ...c, temperature: 'sensor.ude' };

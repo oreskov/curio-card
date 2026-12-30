@@ -71,11 +71,11 @@ export async function run() {
       const events: any[] = [];
       const on = (e: any) => events.push(e.detail.config);
       ed.addEventListener('config-changed', on);
-      if (view === 'rules') { ed._src = 'rules'; ed._step = 'content'; ed._openBtn = ed._czTo = 'cz-0'; ed._czTab = 'adv'; }
+      if (view === 'rules') { ed._src = 'rules'; ed._step = 'content'; ed._openCz = ed._czTo = 'cz-0'; ed._czTab = 'adv'; }
       else if (view === 'colors') { ed._src = 'pick'; ed._step = 'look'; ed._setBlocks(['colors']); }
       else if (view === 'groups') { ed._src = 'pick'; ed._step = 'look'; ed._setBlocks(['groups']); }
       else if (view === 'row') { ed._src = 'pick'; ed._step = 'content'; ed._openRow = '0:light.kokken'; }
-      else if (view === 'cz') { ed._src = 'rules'; ed._step = 'content'; ed._openBtn = ed._czTo = 'cz-0'; ed._czTab = 'adv'; }
+      else if (view === 'cz') { ed._src = 'rules'; ed._step = 'content'; ed._openCz = ed._czTo = 'cz-0'; ed._czTab = 'adv'; }
       else if (view === 'btn') { ed._src = 'pick'; ed._step = 'tap'; ed._openBtn = 'card-0'; }
       await ed.updateComplete; await new Promise((r) => setTimeout(r, 50)); await ed.updateComplete;
       const R = ed.shadowRoot;
@@ -189,6 +189,39 @@ export async function run() {
   ok(nw.forGone, 'the time can be taken away');
   ok(nw.preset, 'a ready-made rule is added as a colour rule');
   messages.push('new: names for one entity, any/all/none back with a pattern, time on and off, ready-made rules');
+
+  // 5. pressed with a real mouse: every word that opens a field keeps its list open, and left alone it is the word again
+  await p.evaluate(async () => {
+    const ed = (0, eval)('ed'); const w = window as any; const c = { field: 'state', operator: 'is', value: 'on' };
+    ed.addEventListener('config-changed', (e: any) => (w.saved = e.detail.config)); w.saved = undefined;
+    (0, eval)('setEd')({ type: 'custom:curio-card', entities: [{ entity: 'light.kokken', only_if: [{ conditions: [{ ...c, value: 'off' }, { ...c, for: '00:10:00' }, { field: 'attribute', attribute: 'friendly_name', operator: 'is', value: 'x' }] }] }] });
+    ed._src = 'pick'; ed._step = 'content'; ed._openRow = '0:light.kokken'; ed._rawVals = false; ed.hass = { ...ed.hass, formatEntityAttributeName: () => 'Navn' }; await ed.updateComplete;
+  });
+  const R = p.locator('#ed');
+  for (const [name, sel] of [['own entity', '.cond button.tok.se'], ['value', '.cond:nth-of-type(n+2) button.tok.sv:not(.sf)'], ['time', '.cond .cv'], ['attribute', '.cond button.tok.sf']]) {
+    const word = R.locator(sel).last(); const text = await word.textContent(); const n = await R.locator('.cond input').count();
+    await word.click(); await p.waitForTimeout(80);
+    const at = await p.evaluate(() => { const r = (0, eval)('ed').shadowRoot; const i = r.activeElement; return { menu: !!i?.parentElement.querySelector(':scope > .menu'), n: r.querySelectorAll('.dd.open').length }; });
+    ok(at.menu && at.n === 1, `${name}: the list opens at the field with the cursor: ${JSON.stringify(at)}`);
+    await p.keyboard.press('Tab'); await p.waitForTimeout(300);
+    ok(await R.locator('.cond input').count() === n && await R.locator(sel).last().textContent() === text, `${name}: left alone it is the word again`);
+  }
+  ok(await p.evaluate(() => (window as any).saved === undefined), 'pressing and leaving saves nothing');
+  const first = () => p.evaluate(() => (window as any).saved?.entities?.[0]?.only_if?.[0]?.conditions?.[0]);
+  const other = await p.evaluate(() => Object.keys((0, eval)('hass').states).find((x) => x.startsWith('light.') && x !== 'light.kokken')!);
+  for (const id of [other, 'light.kokken']) {
+    await R.locator('.cond button.tok.se').first().click(); await p.keyboard.type(id); await p.locator(`#ed .menu button[title="${id}"]`).click({ timeout: 4000 }); await p.waitForTimeout(300);
+    ok((await first())?.entity === (id === other ? id : undefined) && (await first())?.value === 'off', `chosen ${id}: ${JSON.stringify(await first())}`);
+  }
+  // a few letters and then a choice from the list: only the choice is saved, with the mouse and with the arrow keys
+  for (const [op, enter] of [['is', false], ['is', true], ['in', false], ['in', true]] as const) {
+    await p.evaluate((op) => { const ed = (0, eval)('ed'); (0, eval)('setEd')({ type: 'custom:curio-card', filter: { include: [{ conditions: [{ field: 'domain', operator: op, value: 'light' }] }] } }); ed._src = 'rules'; ed._step = 'content'; ed._openRow = null; return ed.updateComplete; }, op);
+    await R.locator(op === 'is' ? '.cond button.tok.sv' : '.cond input.sv.add').first().click(); await p.keyboard.press('Control+A'); await p.keyboard.type('switc'); await p.waitForTimeout(80);
+    if (enter) { await p.keyboard.press('ArrowDown'); await p.keyboard.press('Enter'); } else await p.locator('#ed .menu button[title="switch"]').click({ timeout: 4000 });
+    await p.keyboard.press('Tab'); await p.waitForTimeout(300);
+    const v = await p.evaluate(() => (window as any).saved?.filter?.include?.[0]?.conditions?.[0]?.value);
+    ok(v === (op === 'is' ? 'switch' : 'light, switch'), `${op}, ${enter ? 'keys' : 'mouse'}: searched and chosen gives ${JSON.stringify(v)}`);
+  }
   ok(!errors.length, `page errors: ${errors.slice(0, 3).join(' | ')}`);
   await b.close(); srv.close();
   return { passed, failed, messages };
