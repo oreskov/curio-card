@@ -93,7 +93,7 @@ export const lineCss = css`
 
   .row { display: flex; align-items: center; gap: 12px; min-height: 24px; }
   .tt { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 0 1 auto; padding-inline: 4px 0; } .right .tt { padding-inline: 0 4px; } .in .tt { padding-inline: 2px 0; }
-  .tt ha-icon { --mdc-icon-size: 20px; width: 20px; height: 20px; flex: none; color: var(--a); display: grid; place-items: center; } .fs .tt ha-icon { --mdc-icon-size: calc(var(--fs) * 1.05); width: calc(var(--fs) * 1.05); height: calc(var(--fs) * 1.05); }
+  .tt :is(ha-icon, ha-state-icon) { --mdc-icon-size: 20px; width: 20px; height: 20px; flex: none; color: var(--a); display: grid; place-items: center; } .fs .tt :is(ha-icon, ha-state-icon) { --mdc-icon-size: calc(var(--fs) * 1.05); width: calc(var(--fs) * 1.05); height: calc(var(--fs) * 1.05); }
   .tx { min-width: 0; }
   .ti { min-width: 0; font-size: 20px; font-weight: 500; letter-spacing: -0.01em; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* long text that glides: only the side with hidden text fades (as on the card) */

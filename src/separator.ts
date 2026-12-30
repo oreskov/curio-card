@@ -1,6 +1,7 @@
 /* mode: separator. The card as a line between the cards of a dashboard, in the same five themes.
    line: only the line. heading: a title with the line beside it. meter: a title, up to three values, and a line that follows a number or the sun.
    Each theme has its own idea, and its own motion: light in the glass, a curtain of light, a heartbeat, a needle, flames. */
+import { ledBy, ledCss } from './leads';
 import { loadScaleFont } from './fonts/scale-font';
 import { LitElement, html, nothing } from 'lit';
 import { styleMap } from 'lit/directives/style-map.js';
@@ -12,6 +13,7 @@ import { levelOf } from './engine/level';
 export { levelOf } from './engine/level';
 import { fmtNum, stateText } from './engine/model';
 import { countOf, sunOf } from './engine/house';
+import { followed } from './follow';
 import { THEMES } from './themes/index';
 import { cssColor } from './engine/color';
 import { interact, type Gesture } from './interact';
@@ -21,6 +23,7 @@ import { AS, personal, viewerOf, type Mine, type Viewer, type Who } from './view
 import { clock, takeWake } from './engine/filter';
 import { resolveAction, tipOf } from './engine/action';
 import { fitAction } from './engine/fit';
+import { foretell } from './engine/target';
 import { btnCss, fitButtons, placeBeat } from './separator-buttons';
 import { measuring } from './size';
 import { chev, MenuKeeper } from './menu';
@@ -56,6 +59,8 @@ export interface SeparatorConfig extends Who {
   /** a small line under the title */
   subtitle?: string;
   icon?: string;
+  /** the title and its icon are those of the button whose card is out, and the numbers those of the room chosen on it */
+  title_follow?: boolean;
   /** the title's size in px */
   title_size?: number;
   /** where the title sits, or a line that does not fill the width */
@@ -100,6 +105,8 @@ export interface SeparatorConfig extends Who {
   buttons_look?: 'both' | 'icon' | 'name';
   /** the state in small letters after the name */
   buttons_state?: boolean;
+  /** the title and the numbers always have a row of their own over the buttons, also where there is room for them side by side */
+  two_lines?: boolean;
   /** false: a button that is on does not colour the line beside it */
   buttons_spill?: boolean;
   /** what a person has of their own, by user id or name. theme, scheme, color and color_end belong together there; the rest
@@ -109,7 +116,7 @@ export interface SeparatorConfig extends Who {
 
 export const isSeparator = (c?: { mode?: string }): boolean => c?.mode === 'separator';
 /** the settings a separator reads */
-export const SEP_KEYS = new Set(['reveal', 'type', 'mode', 'theme', 'scheme', 'title', 'subtitle', 'title_size', 'style', 'icon', 'align', 'title_align', 'look', 'thickness', 'length', 'ends', 'glow', 'color', 'color_end', 'motion', 'motion_speed', 'motion_strength', 'motion_entity', 'motion_to', 'motion_max', 'source', 'values', 'level_entity', 'level_min', 'level_max', 'space', 'space_top', 'space_bottom', 'long_text', 'tap_action', 'buttons', 'buttons_place', 'buttons_look', 'buttons_state', 'buttons_spill', 'for', 'not_for', 'looks', 'view_layout', 'grid_options', 'visibility']);
+export const SEP_KEYS = new Set(['reveal', 'type', 'mode', 'theme', 'scheme', 'title', 'subtitle', 'title_follow', 'title_size', 'style', 'icon', 'align', 'title_align', 'look', 'thickness', 'length', 'ends', 'glow', 'color', 'color_end', 'motion', 'motion_speed', 'motion_strength', 'motion_entity', 'motion_to', 'motion_max', 'source', 'values', 'level_entity', 'level_min', 'level_max', 'space', 'space_top', 'space_bottom', 'long_text', 'tap_action', 'buttons', 'buttons_place', 'buttons_look', 'buttons_state', 'buttons_spill', 'two_lines', 'for', 'not_for', 'looks', 'view_layout', 'grid_options', 'visibility']);
 /** the buttons as they are laid out: one group, three lanes, or some before a title in the middle and the rest after it */
 interface Plan { all: Btn[]; lanes?: Btn[][]; before?: Btn[] }
 /** which places the line has. split: a title in the middle has its buttons on either side. A meter with its text in the middle has them by the title only */
@@ -126,7 +133,7 @@ export const lineFor = (c: SeparatorConfig, u: Viewer): SeparatorConfig => perso
 export const SEP_NUMS = new Set(['title_size', 'thickness', 'length', 'glow', 'motion_speed', 'motion_strength', 'motion_max', 'level_min', 'level_max', 'space_top', 'space_bottom']);
 /** the style to draw; without one it follows from what is filled in */
 export const sepStyle = (c: SeparatorConfig): SepStyle =>
-  c.style === 'line' || c.style === 'heading' || c.style === 'meter' ? c.style : c.style === 'live' || c.values?.length || c.level_entity || c.source ? 'meter' : c.title || c.icon ? 'heading' : 'line';
+  c.style === 'line' || c.style === 'heading' || c.style === 'meter' ? c.style : c.style === 'live' || c.values?.length || c.level_entity || c.source ? 'meter' : c.title || c.icon || c.title_follow ? 'heading' : 'line';
 
 const within = (v: unknown, lo: number, hi: number, d: number) => { const n = Number(v); return v === undefined || v === null || v === '' || !isFinite(n) ? d : Math.max(lo, Math.min(hi, n)); };
 const THICK: Record<ThemeId, [quiet: number, clear: number, meter: number]> = { glass: [1, 3, 4], aurora: [1, 2, 3], pulse: [1, 2, 3], instrument: [1, 3, 4], thermal: [2, 4, 5] };
@@ -186,7 +193,7 @@ export const tryInner = () => live.forEach((l) => l.inner && l.config && lineOf(
 /** draws the line inside curio-card; not a card of its own */
 export class CurioLine extends LitElement {
   static properties = { hass: { attribute: false }, config: { attribute: false }, inner: { type: Boolean }, idle: { type: Boolean }, on: { type: String }, light: { type: Boolean }, preview: { type: Boolean } };
-  static styles = [lineCss, btnCss];
+  static styles = [lineCss, btnCss, ledCss];
   /** a heading or line between the entities of a card: smaller, and on the card's background instead of the dashboard's */
   inner = false;
   /** nothing below the heading is on, so its motion rests */
@@ -204,6 +211,10 @@ export class CurioLine extends LitElement {
   private _pxOff?: () => void;
   private _clock?: number;
   private _runs = 0;
+
+  /** the line as it is right now: the settings, or what they become while the title follows a card */
+  private _now?: ReturnType<typeof followed>;
+  private get _c(): SeparatorConfig { return this._now?.c ?? this.config!; }
 
   private get _lang() { return this.hass?.locale?.language ?? this.hass?.language ?? 'en'; }
 
@@ -232,16 +243,17 @@ export class CurioLine extends LitElement {
 
   /** Home Assistant sends every change in the house; only the ones this line shows or listens to draw it again */
   protected shouldUpdate(ch: Map<string, unknown>) {
+    this._now = undefined;
     if (!this.config || !this.hass) return true;
-    const c = this.config;
-    this._work(c);
+    this._work(this.config);
+    const c = (this._now = followed(this.hass, this.config, this._bt)).c;
     const meter = sepStyle(c) === 'meter';
     const t = translator(this._lang);
     const ear = motionEntity(c);
     const sig = [this._lang, this.hass.themes?.darkMode, this.light, c.scheme, meter && c.level_entity ? JSON.stringify(levelOf(this.hass.states[c.level_entity])) : '',
       meter && c.source === 'sun' ? this.hass.states['sun.sun']?.last_updated ?? this.hass.states['sun.sun']?.state : '',
       ear && lineOf(c).motion !== 'none' ? this.hass.states[ear]?.state + JSON.stringify(levelOf(this.hass.states[ear])) : '',
-      this._bt.length ? JSON.stringify([this._bt, this._bt.flatMap((b) => [b, ...(b.menu ?? [])]).map((b) => (b.e && !b.icon ? this.hass!.states[b.e]?.attributes.icon : ''))]) : '',
+      this._bt.length ? JSON.stringify([this._bt, this._bt.flatMap((b) => [b, ...(b.menu ?? [])]).map((b) => (b.e && !b.icon ? this.hass!.states[b.e]?.attributes.icon : ''))]) : '', c.title_follow ? [c.title, c.icon].join() : '',
       ...(meter ? sepValues(c).map((v) => valueText(this.hass!, v, t, this._lang) + (v.entity ? this.hass!.states[v.entity]?.state + (this.hass!.states[v.entity]?.attributes.icon ?? '') : '')) : [])].join('|');
     const same = sig === this._sig;
     this._sig = sig;
@@ -256,7 +268,7 @@ export class CurioLine extends LitElement {
     const c = this.config;
     if (!c) return;
     measuring(this, () => { this._fit(); this._glide(); }); this._menu.sync();
-    this._watch();
+    this._watch(); this._turned();
     const l = lineOf(c, this.inner);
     this._pace();
     // a change of the entity it listens to sets it off. The first state it sees, and one that comes back, are not changes
@@ -270,17 +282,25 @@ export class CurioLine extends LitElement {
     this.react();
   }
 
+  private _title?: string;
+  /** another card's title comes softly, and never the first one the page shows */
+  private _turned() {
+    const n = this.config!.title_follow ? this._c.title ?? '' : undefined; const was = this._title; this._title = n;
+    if (n === undefined || was === undefined || n === was || lessMotion()) return;
+    this.renderRoot.querySelectorAll<HTMLElement>('.tt, .vals').forEach((e) => e.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: 'ease-out' }));
+  }
+
   private _anims() { return (this.renderRoot.querySelector('.s')?.getAnimations?.({ subtree: true }) ?? []).filter((a) => (a as CSSAnimation).animationName); }
 
   /** the pace of the motion. It changes without a jump, so a rising number speeds the line up smoothly */
   private _pace(k = 1) {
-    const l = lineOf(this.config!, this.inner);
+    const l = lineOf(this._c, this.inner);
     let r = l.speed / 100;
-    if (l.motion === 'number') r = 0.35 + Math.min(1, Math.abs(this._flow() ?? 0) / motionMax(this.config!)) * 3.2;
+    if (l.motion === 'number') r = 0.35 + Math.min(1, Math.abs(this._flow() ?? 0) / motionMax(this._c)) * 3.2;
     for (const a of this._anims()) if (Math.abs(a.playbackRate - r * k) > 0.01) a.updatePlaybackRate(r * k);
   }
   private _flow(): number | null {
-    const id = motionEntity(this.config!);
+    const id = motionEntity(this._c);
     return (id ? levelOf(this.hass?.states[id])?.v : undefined) ?? null;
   }
 
@@ -312,7 +332,7 @@ export class CurioLine extends LitElement {
   }
 
   private _tap(e?: PointerEvent | MouseEvent) {
-    const c = this.config!;
+    const c = this._c;
     if (lineOf(c).motion !== 'none') this.react(e?.clientX);
     const a: any = { ...c.tap_action };
     const own = sepStyle(c) === 'meter' ? c.level_entity ?? sepValues(c).find((v) => v.entity)?.entity : undefined;
@@ -352,6 +372,7 @@ export class CurioLine extends LitElement {
   }
   private _send(a: any, own?: string) {
     if (a.action === 'call-service') { a.action = 'perform-action'; a.perform_action = a.service; delete a.service; }
+    foretell(this.hass, a, own, () => this.requestUpdate());
     for (const y of fitAction(this.hass, a, own) as any[]) this.dispatchEvent(new CustomEvent('hass-action', { detail: { config: { entity: y.action === 'toggle' ? y.entity ?? own : own, tap_action: y }, action: 'tap' }, bubbles: true, composed: true }));
   }
   /** in the editor: the menu of the first button stands open under the line and cannot be pressed */
@@ -371,7 +392,7 @@ export class CurioLine extends LitElement {
   private _col(x: Btn) { const c = x.b.color; return c ? `--bt:${c === 'accent' ? 'var(--a)' : cssColor(c)}` : nothing; }
   /** where the buttons stand. Without a place of their own they are one group, and the line looks the way it always has */
   private _plan(): Plan {
-    const c = this.config!; const r = laneRoom(c); const n = (c.buttons as unknown[]).length;
+    const c = this._c; const r = laneRoom(c); const n = (c.buttons as unknown[]).length;
     const at = (x: Btn) => laneOf(x.b, r.base, Number(x.key.slice(2)), n);
     if (!r.lanes || !this._bt.some((x) => LANES.includes(x.b.place!) && x.b.place !== laneOf(null, r.base, Number(x.key.slice(2)), n))) return { all: this._bt };
     if (r.split) return { all: this._bt.filter((x) => at(x) !== 'left'), before: this._bt.filter((x) => at(x) === 'left') };
@@ -387,7 +408,7 @@ export class CurioLine extends LitElement {
       const armed = this._armed === x.key; const so = x.e ? this.hass!.states[x.e] : undefined; const inert = inertBtn(x); const show = showOf(x.b, base);
       const name = armed ? t('tb_again') : x.name;
       return html`<button class="bt ${x.on ? 'on' : ''} ${armed ? 'armed' : ''} ${inert ? 'inert' : ''} ${this._menu.key === x.key ? 'open' : ''} ${name ? '' : 'bare'} ${show === 'both' ? '' : `b-${show}`}" style=${this._col(x)} ?disabled=${x.dead} title=${name || tipOf(this.hass, t, actOf(x, 'tap'))} aria-label=${name || tipOf(this.hass, t, actOf(x, 'tap')) || x.icon || t('we_b_buttons')} aria-pressed=${pressedOf(this.hass!, x) ?? nothing} aria-haspopup=${x.menu ? 'menu' : nothing} aria-expanded=${x.menu ? String(this._menu.key === x.key) : nothing}
-        @pointerdown=${(e: Event) => e.stopPropagation()} @keydown=${(e: KeyboardEvent) => { e.stopPropagation(); if (x.menu) this._menu.keys(e, x.key); }} ${interact({ on: (g) => { const el = this.renderRoot.querySelector(`[data-b="${x.key}"]`); if (el) this._press(x, g, el); }, double: !!x.b.double_tap_action, inert })} data-b=${x.key}>${
+        @pointerdown=${(e: Event) => e.stopPropagation()} @keydown=${(e: KeyboardEvent) => { e.stopPropagation(); if (x.menu) this._menu.keys(e, x.key); }} ${interact({ on: (g) => { const el = this.renderRoot.querySelector(`[data-b="${x.key}"]`); if (el) this._press(x, g, el); }, double: !!actOf(x, 'double_tap'), inert })} data-b=${x.key} data-leads=${ledBy(x.b)}>${
         x.icon ? html`<ha-icon .icon=${x.icon}></ha-icon>` : so ? html`<ha-state-icon .hass=${this.hass} .stateObj=${so}></ha-state-icon>` : html`<ha-icon icon="mdi:gesture-tap-button"></ha-icon>`}${
         name ? html`<span>${name}${(x.b.state ?? c.buttons_state) && x.state && !armed ? html`<small>${x.state}</small>` : nothing}</span>` : nothing}${x.menu ? chev(lineOf(c).theme) : nothing}</button>`; };
     return p.lanes ? html`<div class="bs lanes">${p.lanes.map((l, i) => html`<div class="bg g-${LANES[i]}">${l.map(one)}${i === 2 ? this._dots(t) : nothing}</div>`)}</div>` : html`<div class="bs p-${place}">${(before ? p.before! : p.all).map(one)}${before ? nothing : this._dots(t)}</div>`;
@@ -405,7 +426,7 @@ export class CurioLine extends LitElement {
   private _line(theme: ThemeId, ends: SepEnds, sun: boolean, moves: boolean, side = '', on?: Plan, before = false) {
     const bt = !on ? [] : before ? on.before! : on.lanes?.flat() ?? on.all;
     // a meter that follows a number is drawn as a real meter, also where it is empty: lines cut in glass, a curtain of rays, a thermometer's scale
-    const lvl = !sun && sepStyle(this.config!) === 'meter' && !!this.config!.level_entity;
+    const lvl = !sun && sepStyle(this._c) === 'meter' && !!this._c.level_entity;
     const soft = (x: unknown) => (lvl && theme !== 'instrument' ? html`<div class="soft"><div class="un">${x}</div></div>` : x);
     const cut = lvl && theme === 'glass'; const heat = lvl && theme === 'thermal'; const rays = lvl && theme === 'aurora';
     const base = cut || heat ? html`<div class="ln base"></div><div class="scale on"><div class="fill"></div>${moves ? html`<div class="gleam"></div>` : nothing}</div>`
@@ -425,15 +446,15 @@ export class CurioLine extends LitElement {
   }
 
   protected render() {
-    const c = this.config;
-    if (!c) return nothing;
+    if (!this.config) return nothing;
+    const c = this._c;
     const l = lineOf(c, this.inner);
     const { theme, align } = l;
     const style = sepStyle(c);
     const t = translator(this._lang);
     const act = c.tap_action?.action && c.tap_action.action !== 'none';
-    const has = c.title || c.icon || c.subtitle;
-    const head = style !== 'line' && has ? html`<div class="tt">${c.icon ? html`<ha-icon .icon=${c.icon}></ha-icon>` : nothing}${c.title || c.subtitle ? html`<div class="tx">${c.title ? html`<div class="ti"><span class="mq">${c.title}</span></div>` : nothing}${c.subtitle ? html`<div class="st"><span class="mq">${c.subtitle}</span></div>` : nothing}</div>` : nothing}</div>` : nothing;
+    const has = c.title || c.icon || c.subtitle; const own = this._now?.entity ? this.hass?.states[this._now.entity] : undefined;
+    const head = style !== 'line' && has ? html`<div class="tt">${c.icon ? html`<ha-icon .icon=${c.icon}></ha-icon>` : own ? html`<ha-state-icon .hass=${this.hass} .stateObj=${own}></ha-state-icon>` : nothing}${c.title || c.subtitle ? html`<div class="tx">${c.title ? html`<div class="ti"><span class="mq">${c.title}</span></div>` : nothing}${c.subtitle ? html`<div class="st"><span class="mq">${c.subtitle}</span></div>` : nothing}</div>` : nothing}</div>` : nothing;
     if (theme === 'instrument') loadScaleFont();
     this._cls = `${isLight(c.scheme, this.hass) ? 'lt ' : ''}${c.scheme === 'dark' || c.scheme === 'light' ? 'sch ' : ''}${c.color ? 'own' : ''}`;
     const hb = this._bt.length > 0; const plan = hb ? this._plan() : undefined;
@@ -475,7 +496,7 @@ export class CurioLine extends LitElement {
         const ic = v.icon || (v.count === 'light' ? 'mdi:lightbulb' : v.count === 'open' ? 'mdi:door-open' : '');
         const inner = html`${ic ? html`<ha-icon .icon=${ic}></ha-icon>` : vs ? html`<ha-state-icon .hass=${this.hass} .stateObj=${vs}></ha-state-icon>` : nothing}<b>${valueText(this.hass!, v, t, this._lang)}</b>`;
         return v.entity ? html`<button title=${vs?.attributes.friendly_name ?? v.entity} @click=${(e: Event) => { e.stopPropagation(); this._more(v.entity); }} @keydown=${(e: Event) => e.stopPropagation()}>${inner}</button>` : html`<span>${inner}</span>`;
-      }) : sun ? html`<span class="sun">${t(sun.light ? 'sp_sun_down' : 'sp_sun_up')} <b>${sun.left >= 60 ? `${Math.floor(sun.left / 60)} ${t('sp_h')} ` : ''}${sun.left % 60} min</b></span>` : nothing;
+      }) : sun && !sepValues(this.config).length ? html`<span class="sun">${t(sun.light ? 'sp_sun_down' : 'sp_sun_up')} <b>${sun.left >= 60 ? `${Math.floor(sun.left / 60)} ${t('sp_h')} ` : ''}${sun.left % 60} min</b></span>` : nothing;
       body = html`${head !== nothing || right !== nothing || bb !== nothing ? html`<div class="row">${head}${bb}<span class="sp"></span>${right === nothing ? nothing : html`<div class="vals">${right}</div>`}</div>` : nothing}${this._line(theme, l.ends, !!sun, moves)}`;
     } else {
       const left = style === 'heading' && has && align !== 'left';

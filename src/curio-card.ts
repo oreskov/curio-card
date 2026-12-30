@@ -13,6 +13,8 @@ import { createItemSource, type Group, type ItemList } from './engine/items';
 import { toNum, takeWake, clock } from './engine/filter';
 import { fetchHistory } from './engine/history';
 import { loadScaleFont } from './fonts/scale-font';
+import { barStyle } from './render/meter';
+import { pressed, type Span } from './render/numbers';
 import { cssColor } from './engine/color';
 import { renderItem, setTextAlign, type AlarmView, type LightMode, type RenderCtx } from './render/item';
 import { baseStyles } from './themes/base';
@@ -22,12 +24,16 @@ import { I } from './render/icons';
 import { interact, type Gesture } from './interact';
 import './editor/editor';
 import { isSeparator, lineFor, type CurioLine, type SeparatorConfig } from './separator';
+import { heldIn, isFrame, type CurioFrame } from './frame';
 import './welcome';
+import './messages';
+import type { CurioMessages } from './messages';
+import { isMessages } from './messages-data';
 import type { CurioWelcome } from './welcome';
 import { resolveAction, tipOf } from './engine/action';
 import { canOff, fitAction, offCalls } from './engine/fit';
 import { summaryOf } from './engine/summary';
-import { turnedOn } from './engine/target';
+import { foretell, turnedOn } from './engine/target';
 import { onScreen, screenNow } from './screen';
 import { keepPixels } from './pixels';
 import { fitCorner, unfitCorner } from './corner';
@@ -37,15 +43,18 @@ import { blocksOf, forScreen, isWelcome, type WelcomeConfig } from './welcome-da
 import { AS, sees, viewerOf, type Viewer, type Who } from './viewer';
 import { byPerson, cardFor } from './personal-card';
 import { isLight, schemeClasses, LIGHT_THEMES } from './scheme';
-import { arriving, isOut, join, leave, litOf, onReveal, revealOf, stir, tellsCard, type Reveal, type Shy } from './reveal';
-import { PV, inPreview, previewBar, pvScreen } from './arrange';
+import { ledBy, ledCss } from './leads';
+import { editing, markCss, markOf } from './marks';
+import { arriving, isOut, isShutIn, join, leave, litOf, onReveal, revealOf, stir, tellsCard, type Reveal, type Shy } from './reveal';
+import { PV, inPreview, previewBar, pvScreen, within } from './arrange';
+import { filled } from './render/cover';
 import { moveFocus } from './focus';
 import { byFinger, pin, windowSize } from './stick';
 
 /** where a button on the title's line stands: by the title, or on one of the sides of the summary */
 type TitlePlace = 'left' | 'before' | 'after';
 const titlePlace = (cfg: CardConfig, b: TitleButton): TitlePlace => (b.place === 'left' || b.place === 'before' || b.place === 'after' ? b.place : cfg.title_buttons_pos === 'before' ? 'before' : 'after');
-export const CARD_VERSION = '2.0.0';
+export const CARD_VERSION = '2.1.0';
 const HISTORY_REFRESH_MS = 10 * 60_000;
 const HISTORY_MAX = 30;
 
@@ -104,7 +113,7 @@ export class CurioCard extends LitElement implements Shy {
   private _roW = -1;
 
   private _pvMeasure() {
-    if (!this._pvOn) return;
+    if (!this._pvOn || within(this, 'curio-frame')) return;
     const me = this.getBoundingClientRect();
     // measured with the frame at the card's own width, so a pane that grows with its content can't make it grow again
     const pvw = this.renderRoot.querySelector<HTMLElement>('.pvw');
@@ -172,16 +181,19 @@ export class CurioCard extends LitElement implements Shy {
     this._config = config;
     this._source = createItemSource(config);
     // with something for some persons, the settings are worked out again for the one who looks
-    this._shared = !isSeparator(config) && !isWelcome(config) && byPerson(config) ? config : undefined;
+    this._shared = !isSeparator(config) && !isWelcome(config) && !isFrame(config) && !isMessages(config) && byPerson(config) ? config : undefined;
     this._me = undefined;
     this._historyKey = '';
-    const had = this._rv; this._rv = revealOf(config); this.connectedWhileHidden = !!this._rv;
-    if (this._rv) { join(this); if (this.hass) this._show(true); else if (!isOut(this._rv.name)) this._visible(false); } else if (had) { leave(this); this._visible(true); }
+    const had = this._rv; this._rv = revealOf(config); this.connectedWhileHidden = !!this._rv || !!config.hide_when_empty || isWelcome(config) || isFrame(config) || isMessages(config);
+    if (!isFrame(config)) this._held = undefined;
+    if (!isMessages(config)) { this._msgs?.rest(); this._msgs = undefined; }
+    if (this._rv) { join(this); if (this.hass) this._show(true); else if (!isOut(this._rv)) this._visible(false); } else if (had) { leave(this); this._visible(true); }
   }
 
-  getCardSize() {
-    if (isSeparator(this._config)) return 1;
+  getCardSize(): number | Promise<number> {
+    if (isSeparator(this._config) || isMessages(this._config)) return 1;
     if (isWelcome(this._config)) return forScreen(this._config as WelcomeConfig, screenNow()).size === 'compact' ? 2 : 5;
+    if (this._held) return this._held.size();
     const n = this._list?.count ?? 4;
     const l = this._config?.layout ?? 'tiles';
     return l === 'chips' ? 2 : l === 'list' ? 1 + n : 1 + Math.ceil(n / 2) * 3;
@@ -192,6 +204,7 @@ export class CurioCard extends LitElement implements Shy {
     if (isSeparator(this._config)) return { columns: 'full', min_columns: 3, rows: 'auto' };
     // the sky is made for the width
     if (isWelcome(this._config)) return { columns: 'full', min_columns: 6, rows: 'auto' };
+    if (isFrame(this._config) || isMessages(this._config)) return { columns: 12, min_columns: 3, rows: 'auto' };
     const l = this._config?.layout ?? 'tiles';
     return { columns: l === 'list' || l === 'chips' ? 6 : 12, min_columns: 3, rows: 'auto' };
   }
@@ -206,6 +219,7 @@ export class CurioCard extends LitElement implements Shy {
     AS.on.add(this._as);
     this._rvOff?.(); this._rvOff = onReveal(this._relight); arriving();
     if (this._rv) join(this);
+    if (this._msgs || this.preview) this.requestUpdate();
     window.addEventListener('resize', this._onWinResize);
     document.fonts?.addEventListener?.('loadingdone', this._onFonts);
     // Only a new width calls for a new fit. Fitting changes the card's height, and refitting on that made the buttons
@@ -268,7 +282,7 @@ export class CurioCard extends LitElement implements Shy {
     window.removeEventListener('resize', this._onWinResize);
     document.fonts?.removeEventListener?.('loadingdone', this._onFonts);
     this._screenOff?.(); this._pxOff?.(); PV.on.delete(this._onScreen); AS.on.delete(this._as); this._rvOff?.();
-    this._menuOff(); this._nar.menu.drop();
+    editing(this as any, this.hass, false); this._menuOff(); this._nar.menu.drop(); this._msgs?.rest();
     this._alv = null; clearInterval(this._alTick); this._alTick = undefined;
     clearTimeout(this._wakeT); this._wakeT = undefined; this._wakeAt = Infinity;
   }
@@ -320,7 +334,8 @@ export class CurioCard extends LitElement implements Shy {
 
   /** an action on one entity, done with what it can. What it cannot do at all opens its details */
   private _fit(id: string, service: string) {
-    fitAction(this.hass, { action: 'perform-action', perform_action: service, target: { entity_id: id } } as ActionConfig).forEach((a: any) => {
+    const act = { action: 'perform-action', perform_action: service, target: { entity_id: id } } as ActionConfig; this._soon(act);
+    fitAction(this.hass, act).forEach((a: any) => {
       if (a.action === 'more-info') return this._moreInfo(id);
       const [d, s] = a.perform_action.split('.'); this._do(d, s, { ...a.data, ...a.target });
     });
@@ -338,13 +353,16 @@ export class CurioCard extends LitElement implements Shy {
     // a long press on a button showing only its icon shows its name instead (see connectedCallback)
     if (act?.action === 'none') return;
     if (!act) { if (g === 'hold' && !this.renderRoot.querySelector('.ob.peek')) this._moreInfo(b.entity ?? it.id); return; }
+    // a button that shows how something is says so itself. Any other, such as a script, lights up for a moment to say it was pressed
     const key = `${it.key}|b${i}`;
     this._flash = new Set(this._flash).add(key);
     setTimeout(() => { const s = new Set(this._flash); s.delete(key); this._flash = s; }, 1200);
     this._runAction(it, this._resolve(it, act), g);
   };
 
-  private _runAction(it: Item, action: ActionConfig, g: Gesture) { fitAction(this.hass, action, it.id).forEach((a) => this._sendAction(it, a, g)); }
+  private _runAction(it: Item, action: ActionConfig, g: Gesture) { this._soon(action, it.id); fitAction(this.hass, action, it.id).forEach((a) => this._sendAction(it, a, g)); }
+
+  private _soon(action: ActionConfig, own?: string) { foretell(this.hass, action, own, () => this.requestUpdate()); }
 
   private _sendAction(it: Item, action: ActionConfig, g: Gesture) {
     if (action.action === 'none') return;
@@ -502,14 +520,14 @@ export class CurioCard extends LitElement implements Shy {
     const k = m.dataset.sk ?? '';
     const root = this.renderRoot as ShadowRoot;
     const esc = (x: string) => CSS.escape(x);
-    const a = root.querySelector<HTMLElement>(`:is(.selb, .srcb)[data-sk="${esc(k)}"]`) ?? (this._selFrom?.isConnected ? this._selFrom : null);
+    const a = root.querySelector<HTMLElement>(`:is(.selb, .srcb, .grpb)[data-sk="${esc(k)}"]`) ?? (this._selFrom?.isConnected ? this._selFrom : null);
     if (!a) return;
     const by = this._nar.anchor(a), r = by.getBoundingClientRect();
     const vv = window.visualViewport;
     const vw = vv?.width ?? window.innerWidth, vh = vv?.height ?? window.innerHeight;
     const ox = vv?.offsetLeft ?? 0, oy = vv?.offsetTop ?? 0;
     // as wide as the longest choice needs, at least as wide as the button, and never past the screen
-    const list = m.querySelector('.sm-l'), st = list?.scrollTop ?? 0;
+    const list = m.querySelector('.sm-l, .grp-panel'), st = list?.scrollTop ?? 0;
     m.style.maxHeight = 'none'; m.style.width = 'max-content'; m.style.left = '0px';
     const w = Math.round(Math.min(Math.max(m.offsetWidth + 10, r.width, 220), 360, vw - 16));
     const left = Math.round(Math.min(Math.max(8 + ox, r.right - w), ox + vw - w - 8));
@@ -537,18 +555,18 @@ export class CurioCard extends LitElement implements Shy {
   private _syncMenu() {
     const m = (this.renderRoot as ShadowRoot).querySelector<HTMLElement>('.selmenu');
     if (!m) {
-      if (this._menuEl) { const k = this._menuEl.dataset.sk; this._menuOff(); if (this._menuFocus) moveFocus((this.renderRoot as ShadowRoot).querySelector<HTMLElement>(`.selb[data-sk="${CSS.escape(k ?? "")}"]`)); this._menuFocus = false; }
+      if (this._menuEl) { const k = this._menuEl.dataset.sk; this._menuOff(); if (this._menuFocus) moveFocus((this.renderRoot as ShadowRoot).querySelector<HTMLElement>(`:is(.selb, .grpb)[data-sk="${CSS.escape(k ?? "")}"]`)); this._menuFocus = false; }
       return;
     }
     const fresh = m !== this._menuEl;
     if (fresh) {
-      const kb = (this.renderRoot as ShadowRoot).activeElement?.classList.contains('selb') ?? false;
+      const kb = (this.renderRoot as ShadowRoot).activeElement?.matches('.selb, .grpb') ?? false;
       try { if (!m.matches(':popover-open')) m.showPopover(); } catch { m.classList.add('nopop'); }
       this._menuOn(m);
       this._placeMenu();
       // focus the chosen choice (or the search field, with a mouse) so arrows and Escape work at once; on touch the keyboard stays down
       const fine = window.matchMedia?.('(hover: hover) and (pointer: fine)').matches;
-      const target = (fine && m.querySelector<HTMLElement>('input')) || m.querySelector<HTMLElement>('.sm-l button.on') || m.querySelector<HTMLElement>('.sm-l button');
+      const target = (fine && m.querySelector<HTMLElement>('input')) || m.querySelector<HTMLElement>('.sm-l button.on') || m.querySelector<HTMLElement>('.sm-l button, .gm:not([disabled])');
       if (fine || kb) { moveFocus(target); this._menuFocus = true; }
       m.querySelector('.sm-l button.on')?.scrollIntoView({ block: 'nearest' });
     } else this._placeMenu();
@@ -583,9 +601,11 @@ export class CurioCard extends LitElement implements Shy {
     window.setTimeout(() => this.requestUpdate(), 3000);
   };
 
-  private _slider = (key: string, el: HTMLElement, ev: PointerEvent, commit: (v: number) => void, scrolls = false) => {
+  private _slider = (key: string, el: HTMLElement, ev: PointerEvent, commit: (v: number) => void, scrolls = false, span?: Span) => {
     const r = el.getBoundingClientRect();
-    const at = (x: number) => Math.max(0, Math.min(1, (x - r.left) / r.width));
+    // a press on one of the numbers under the line sets exactly that one, until the finger is moved
+    let number = span && pressed(span, ev, r);
+    const at = (x: number) => { if (number && Math.abs(x - ev.clientX) > 4) number = undefined; return number ? number.at : Math.max(0, Math.min(1, (x - r.left) / r.width)); };
     el.setPointerCapture?.(ev.pointerId);
     clearTimeout(this._nudges.get(key));
     if (this._ctl) this._armCtl();
@@ -661,6 +681,7 @@ export class CurioCard extends LitElement implements Shy {
     const ent = a.entity ?? b.entity ?? a.target?.entity_id;
     if (a.action === 'more-info' && typeof ent === 'string') return this._moreInfo(ent);
     const key = g === 'tap' ? 'tap_action' : g === 'hold' ? 'hold_action' : 'double_tap_action';
+    this._soon(a, typeof ent === 'string' ? ent : undefined);
     fitAction(this.hass, a, typeof ent === 'string' ? ent : undefined).forEach((x) => this.dispatchEvent(new CustomEvent('hass-action', { detail: { config: { entity: typeof ent === 'string' ? ent : undefined, [key]: x }, action: g }, bubbles: true, composed: true })));
   }
 
@@ -692,8 +713,8 @@ export class CurioCard extends LitElement implements Shy {
         if (g === 'tap' && confirm && does(b.tap_action)) return this._confirm(key, () => this._titleAction(b, g));
         this._titleAction(b, g);
       };
-      return html`<button class="tb s-${show} ${on ? 'out ' : ''}${armed ? 'armed' : ''} ${col ? 'col' : ''}" style=${col ? styleMap({ '--bc': col }) : nothing} title=${name || tip} aria-label=${name || tip || icon} aria-pressed=${tells || by ? String(on) : nothing} ?disabled=${lit === 'gone'} data-card=${tells ? lit : nothing} data-tb=${key} data-ask=${confirm && (off || does(b.tap_action)) ? '' : nothing}
-        ${interact({ on: run, double: !!b.double_tap_action, inert })}>
+      return html`<button class="tb s-${show} ${on ? 'out ' : ''}${armed ? 'armed' : ''} ${col ? 'col' : ''}" style=${col ? styleMap({ '--bc': col }) : nothing} title=${name || tip} aria-label=${name || tip || icon} aria-pressed=${tells || by ? String(on) : nothing} ?disabled=${lit === 'gone'} data-card=${tells ? lit : nothing} data-tb=${key} data-leads=${ledBy(b)} data-ask=${confirm && (off || does(b.tap_action)) ? '' : nothing}
+        ${interact({ on: run, double: does(b.double_tap_action), inert })}>
         ${show === 'text' && name ? nothing : so ? html`<ha-state-icon .hass=${this.hass} .stateObj=${so}></ha-state-icon>` : html`<ha-icon .icon=${icon}></ha-icon>`}
         ${show !== 'icon' && name ? html`<span>${name}</span>` : nothing}</button>`;
     })}</div>`;
@@ -786,21 +807,38 @@ export class CurioCard extends LitElement implements Shy {
   }
 
   /** the person in "Se som" has changed */
-  private _as = () => { if (this._pvOn && (this._shared || isSeparator(this._config) || isWelcome(this._config))) this.requestUpdate(); };
+  private _as = () => { if (this._pvOn && (this._shared || isSeparator(this._config) || isWelcome(this._config) || isFrame(this._config) || isMessages(this._config))) this.requestUpdate(); };
   /* ---------------- brought out and put away by a press, see reveal.ts ---------------- */
   private _rv?: Reveal;
   private _rvOff?: () => void;
-  /** Home Assistant leaves a card with this in its frame while it is hidden, so it hears a press */
+  /** Home Assistant leaves a card with this in its frame while it is hidden, so it hears a press, and a rule that waits for the clock */
   connectedWhileHidden = false;
   reveal() { return this._pvOn ? undefined : this._rv; }
   follow() { this._show(); }
   ready() { return !!this.hass; }
-  /** nothing in it to see: it is set to hide while it is empty, or no part of the welcome is for this person. Asked again each time the
+  /** the frame with other cards. It is kept while the card is put away, so it can still say whether there is anything in it to see */
+  private _held?: CurioFrame;
+  private _frame(): CurioFrame {
+    const f = (this._held ??= Object.assign(document.createElement('curio-frame') as CurioFrame, { changed: () => this.requestUpdate() }));
+    this._pvOn = inPreview(this); const { who, edit } = this._here(this._config!);
+    f.give(heldIn(this._config!).filter((x) => sees(x, who)), this.hass!, edit);
+    return f;
+  }
+  /** the messages. Kept in the same way: it is the one that knows when there is something to say again */
+  private _msgs?: CurioMessages;
+  private _messages(): CurioMessages {
+    const m = (this._msgs ??= Object.assign(document.createElement('curio-messages') as CurioMessages, { changed: () => this.requestUpdate() }));
+    this._pvOn = inPreview(this); m.give(this._config as any, this.hass!, this._here(this._config!).who, this._pvOn);
+    return m;
+  }
+  /** nothing in it to see: it is set to hide while it is empty, no part of the welcome is for this person, no card in the frame shows itself, or there is no message. Asked again each time the
       card is drawn, also while it is put away, so its button comes back by itself */
   private _bareIs?: { hass: unknown; source: unknown; on: boolean; list?: ItemList };
   private _bare(again = false): boolean {
     this._forMe(); const c = this._config; const hass = this.hass; if (!c || !hass || isSeparator(c)) return false;
     if (isWelcome(c)) { const me = viewerOf(hass); return !blocksOf(forScreen(c as unknown as WelcomeConfig, screenNow())).some((b) => sees(b, me)); }
+    if (isFrame(c)) return this._frame().bare;
+    if (isMessages(c)) return this._messages().gone;
     if (!c.hide_when_empty || !(c.entities?.length || c.filter?.include?.length)) return false;
     if (!again && this._bareIs?.hass === hass && this._bareIs.source === this._source) return this._bareIs.on;
     const lang = hass.locale?.language ?? hass.language ?? 'en'; const list = this._source!(hass, translator(lang), lang);
@@ -809,13 +847,13 @@ export class CurioCard extends LitElement implements Shy {
   }
   /** a button that shows whether its card is out is drawn again */
   private _relight = () => {
-    const c: any = this._config; if (!c || this.hidden) return;
-    if (!isSeparator(c) && !isWelcome(c)) { if (JSON.stringify([c.entities, c.buttons, c.title_buttons, c.customize]).includes('"curio"')) this.requestUpdate(); return; }
-    this.renderRoot.querySelectorAll<CurioLine | CurioWelcome>('curio-line, curio-welcome').forEach((e) => e.relight());
+    const c: any = this._config; if (!c || this.hidden || isFrame(c)) return;
+    if (!isSeparator(c) && !isWelcome(c) && !isMessages(c)) { if (JSON.stringify([c.entities, c.buttons, c.title_buttons, c.customize]).includes('"curio"')) this.requestUpdate(); return; }
+    this.renderRoot.querySelectorAll<CurioLine | CurioWelcome | CurioMessages>('curio-line, curio-welcome, curio-messages').forEach((e) => e.relight());
   };
   private _show(still = false) {
     if (!this._rv || this._asking || !this.hass) return;
-    const { on, edit } = this._here(this._config!); const out = edit || (on && isOut(this._rv.name) && !this._bare());
+    const { on, edit } = this._here(this._config!); const out = edit || (on && isOut(this._rv) && !this._bare());
     if (out === !this.hidden) return;
     const calm = still || !this.isConnected || matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (out) {
@@ -823,8 +861,8 @@ export class CurioCard extends LitElement implements Shy {
       if (!calm) this.animate([{ opacity: 0, transform: 'translateY(-8px) scale(.985)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' });
       return;
     }
-    // one that gives its place to another goes at once, so the two are never there together
-    if (calm || this._rv.turns) { this._visible(false); return; }
+    // one that gives its place to another, itself or with the card it is inside, goes at once, so the two are never there together
+    if (calm || this._rv.turns || isShutIn(this._rv)) { this._visible(false); return; }
     this._going = this.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(-6px) scale(.985)' }], { duration: 170, easing: 'ease-in', fill: 'forwards' });
     const a = this._going;
     a.finished.then(() => { if (this._going === a) { this._going = undefined; this._show(true); } a.cancel(); }).catch(() => undefined);
@@ -870,15 +908,16 @@ export class CurioCard extends LitElement implements Shy {
   protected render() {
     if (!this._config || !this.hass || !this._source) return nothing;
     this.toggleAttribute('tagged', this._tagged());
-    if (!this._rv) return this._draw();
-    this._pvOn = inPreview(this); const { on, edit } = this._here(this._config);
     // asked every time, so a rule that waits for the clock is heard while the card is put away too
     const bare = this._bare(true);
-    if (!edit && !this._going && !(on && isOut(this._rv.name) && !bare)) { this._visible(false); return nothing; }
+    if (!this._rv) return this._draw();
+    this._pvOn = inPreview(this); const { on, edit } = this._here(this._config);
+    // the cards in a frame that is out go on listening, so one of them can come back by itself
+    if (!edit && !this._going && !(on && isOut(this._rv) && (!bare || isFrame(this._config)))) { this._visible(false); return nothing; }
     if (!edit || this._pvOn) return this._draw();
-    // while the dashboard is being edited every card is there, and a mark tells which name it has
-    const t = translator(this.hass.locale?.language ?? this.hass.language ?? 'en');
-    return html`${this._draw()}<div class="rvtag ${isSeparator(this._config) ? 'ln' : this._config.card_background === 'none' || this._config.card_background === 'transparent' ? 'nb' : ''}"><b>${this._rv.name}</b>${this._rv.start === 'hidden' ? ` · ${t('rv_tag_hid')}` : nothing}</div>`;
+    // while the dashboard is being edited every card is there, and a mark tells which name it has and what shows it
+    const c = this._config; const cls = isSeparator(c) || isFrame(c) || isMessages(c) ? 'ln' : c.card_background === 'none' || c.card_background === 'transparent' ? 'nb' : '';
+    return html`${this._draw()}${markOf(this.hass, c, cls)}`;
   }
 
   /** the mark is on the card: it gets a little more room at the bottom, so the mark covers nothing */
@@ -898,33 +937,50 @@ export class CurioCard extends LitElement implements Shy {
       const line = html`<curio-line .hass=${this.hass} .config=${lineFor(sc, who)} .preview=${this._pvOn}></curio-line>`;
       return this._framed(on ? line : this._dim(line, t('sp_notfor').replace('{n}', who.name)), t);
     }
+    if (isFrame(cfg)) {
+      const f = this._frame();
+      const { who, on, edit } = this._here(cfg);
+      this._visible(edit || (on && !f.bare));
+      if (!edit && !on) return nothing;
+      f.note = edit ? (heldIn(cfg).length ? t('fr_none').replace('{n}', who.name) : t('fr_empty')) : '';
+      return this._framed(on ? f : this._dim(f, t('pc_notfor').replace('{n}', who.name)), t);
+    }
+    if (isMessages(cfg)) {
+      const m = this._messages();
+      const { who, on, edit } = this._here(cfg);
+      this._visible(edit || (on && !m.gone));
+      if (!edit && (!on || m.gone)) return nothing;
+      m.note = edit ? t(m.empty ? 'ms_empty' : 'ms_none') : '';
+      return this._framed(on ? m : this._dim(m, t('pc_notfor').replace('{n}', who.name)), t);
+    }
     if (isWelcome(cfg as any)) {
       this._pvOn = inPreview(this);
       const wc = forScreen(cfg as unknown as WelcomeConfig, this._pvOn ? pvScreen() : screenNow());
       const { who, on, edit } = this._here(cfg);
-      this._visible(on || edit);
-      if (!on && !edit) return nothing;
       // nothing in it is for this person: no card, except while the dashboard is being edited
-      const me = viewerOf(this.hass);
-      this.style.display = edit || blocksOf(wc).some((b) => sees(b, me)) ? '' : 'none';
+      const show = edit || (on && !this._bare());
+      this._visible(show);
+      if (!show) return nothing;
       const wel = html`<curio-welcome .hass=${this.hass} .config=${wc} .preview=${this._pvOn}></curio-welcome>`;
       return this._framed(on ? wel : this._dim(wel, t('pc_notfor').replace('{n}', who.name)), t);
     }
     this._pvOn = inPreview(this);
     const { who, on, edit } = this._here(cfg);
-    this._visible(on || edit);
-    if (!on && !edit) return nothing;
+    // an empty card can still be found while the dashboard is being edited
+    const show = edit || (on && !this._bare());
+    this._visible(show);
+    if (!show) return nothing;
     setTextAlign(cfg.text_align, cfg.buttons_align);
     const list = this._bareIs?.list && this._bareIs.hass === this.hass && this._bareIs.source === this._source ? this._bareIs.list : this._source(this.hass, t, lang);
     if (this._bareIs) this._bareIs.list = undefined;
     this._list = list;
     this._maybeHistory(list);
     const theme = THEMES.includes(cfg.theme as any) ? cfg.theme : 'glass';
-    if (theme === 'instrument') loadScaleFont();
+    if (theme === 'instrument' || barStyle(cfg) === 'instrument') loadScaleFont();
     const layout = cfg.layout ?? 'tiles';
     const items = list.rows.filter((r): r is Item => !(r as SectionItem).section);
-    // one with a name can still be found while the dashboard is being edited
-    if (!items.length && cfg.hide_when_empty && !(this._tagged() && edit) && (cfg.entities?.length || cfg.filter?.include?.length)) { this.style.display = 'none'; return nothing; }
+    // the editor's preview shows that it hides
+    if (this._pvOn && this._bare()) { this.style.display = 'none'; return nothing; }
 
     const ctx: RenderCtx = {
       hass: this.hass, cfg, t, lang, layout, history: this._history,
@@ -994,7 +1050,7 @@ export class CurioCard extends LitElement implements Shy {
       cfg.summary_size && (cfg.summary_size as string) !== 'auto' ? `psz-${cfg.summary_size}` : '',
       cfg.title_align === 'center' ? 'ta-center' : cfg.title_align === 'right' ? 'ta-right' : '',
       cfg.align && cfg.align !== 'stretch' ? `al-${cfg.align}` : '',
-      (cfg.item_fill ?? (cfg.item_style ? cfg.item_style === 'theme' : true)) ? '' : 'no-fill',
+      filled(cfg) ? '' : 'no-fill',
       (cfg.item_border ?? cfg.item_style !== 'plain') === false ? 'no-iborder' : '',
       cfg.item_glow === false ? 'no-glow' : '',
       cfg.show_name === false ? 'no-name' : '',
@@ -1028,13 +1084,15 @@ export class CurioCard extends LitElement implements Shy {
 
   /** in the editor's preview: the width buttons above, and the card in a frame of that width */
   private _framed(card: unknown, t: Translator) {
-    if (!this._pvOn) return card;
+    // a card inside a frame is shown as wide as the frame shows it
+    if (!this._pvOn || within(this, 'curio-frame')) return card;
     return html`${previewBar(t, () => { this._pvTick++; })}
       <div class="pvw pv-${PV.w} ${this._pvAvail ? 'wx' : ''}" style=${this._pvAvail ? styleMap({ width: `${Math.round(Math.min(this._pvAvail, PV.w === 'm' ? 360 : PV.w === 't' ? 768 : this._pvAvail))}px` }) : nothing} @transitionend=${() => measuring(this, () => { this._unfit(); this._fitButtons(); this._fitSegs(); this._narrow(); this._fitMarquee(); })}>${card}</div>`;
   }
 
   protected updated(changed: PropertyValues) {
     super.updated(changed);
+    editing(this as any, this.hass, !!this.preview && !this._pvOn && this.isConnected);
     this._wake();
     this._lineEvents(changed.get('hass') as HomeAssistant | undefined);
     // a guard: measuring sets state, and state that keeps flipping would draw the card without end. Sixty draws inside
@@ -1089,6 +1147,26 @@ export class CurioCard extends LitElement implements Shy {
   }
 
 
+  /** the title and what stands beside it are on one line */
+  private static _oneLine(title: Element, side: Element) {
+    const t = rect(title), sd = rect(side);
+    const lh = parseFloat(getComputedStyle(title).lineHeight) || t.height;
+    return t.height < lh * 1.5 && Math.abs(sd.top + sd.height / 2 - (t.top + t.height / 2)) < lh;
+  }
+  /* A summary that follows the title's size gives a little of it to stay on the title's line. Where that is not enough, it keeps its size. */
+  private _fitSummary() {
+    if ((this._config?.summary_size ?? 'auto') !== 'auto') return;
+    const head = this.shadowRoot?.querySelector<HTMLElement>('ha-card > .head:not(.emp)');
+    const title = head?.querySelector(':scope > .title'); const side = head?.querySelector(':scope > .hside');
+    if (!head || !title || !side?.querySelector(':scope > .pill')) return;
+    if (CurioCard._oneLine(title, side)) return;
+    for (const f of [0.92, 0.84, 0.76]) {
+      head.style.setProperty('--pzf', String(f));
+      if (CurioCard._oneLine(title, side)) return;
+    }
+    head.style.removeProperty('--pzf');
+  }
+
   /* A long title that would push the summary and buttons onto a line of their own keeps them beside it and glides instead,
      like long names, when the card lets long text glide. A title that fits, or that would keep almost no room, wraps as before. */
   private _fitTitle() {
@@ -1107,10 +1185,8 @@ export class CurioCard extends LitElement implements Shy {
     const side = head?.querySelector<HTMLElement>(':scope > .hside');
     if (!head || !title || !side || !side.querySelector(':scope > :not(.more)')) return;
     if (!glide) return;
-    const t = rect(title), sd = rect(side);
-    const lh = parseFloat(getComputedStyle(title).lineHeight) || t.height;
     // fits on one line beside the rest: nothing changes
-    if (t.height < lh * 1.5 && Math.abs(sd.top + sd.height / 2 - (t.top + t.height / 2)) < lh) return;
+    if (CurioCard._oneLine(title, side)) return;
     const mq = title.querySelector<HTMLElement>('.mq');
     const rg = document.createRange(); rg.selectNodeContents(mq ?? title);
     const full = wide(rg);
@@ -1137,6 +1213,7 @@ export class CurioCard extends LitElement implements Shy {
     card?.querySelectorAll('.icn, .tight, .rwrap, .rsub, .tscr, .gscr').forEach((e) => e.classList.remove('icn', 'tight', 'rwrap', 'rsub', 'tscr', 'gscr'));
     // what the last draw gave the level bars counts too: measured with it on, the row would build on its own result
     card?.querySelectorAll<HTMLElement>('.big[data-fit]').forEach((e) => { e.style.removeProperty('font-size'); e.removeAttribute('data-fit'); });
+    card?.querySelector<HTMLElement>(':scope > .head')?.style.removeProperty('--pzf');
     for (const v of ['--lvw', '--lvv']) (card as HTMLElement | null)?.style.removeProperty(v);
   }
 
@@ -1147,6 +1224,7 @@ export class CurioCard extends LitElement implements Shy {
     const card = this.shadowRoot?.querySelector('ha-card');
     if (!card) return;
     this._unfit();
+    this._fitSummary();
     this._fitTitle();
     this._nar.title(card, this._glides);
     this._fitNumbers(card);
@@ -1395,15 +1473,13 @@ export class CurioCard extends LitElement implements Shy {
     if (want !== this._autoW) this._autoW = want;
   }
 
-  static styles = [baseStyles, themeStyles, lightStyles, narrowCss, css`
+  static styles = [baseStyles, themeStyles, lightStyles, narrowCss, ledCss, markCss, css`
     /* inside the card, in the bottom left corner: Home Assistant's round button with three dots is in the top right, its pencil in the middle */
     :host([tagged]) { position: relative; --curio-tag: 24px; }
     :host([tagged]) ha-card { padding-bottom: max(var(--cc-pad), 28px); }
     :host([tagged]) ha-card.bg-none { padding-bottom: 24px; }
     :host([tagged]) curio-line { display: block; padding-bottom: 21px; }
-    .rvtag { position: absolute; inset: auto auto 6px 18px; z-index: 3; box-sizing: border-box; max-width: calc(100% - 36px); padding: 2px 9px; border-radius: 99px; font: 400 11px/1.35 var(--ha-font-family-body, Roboto, sans-serif); pointer-events: none;
-      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #1a0f07; background: #ee9b5d; } .rvtag b { font-weight: 600; }
-    .rvtag:is(.ln, .nb) { inset: auto auto 1px 0; max-width: 100%; }
+    :host([tagged]) curio-frame { padding-bottom: 24px; }
     .notfor { position: relative; } .notfor > :not(span) { display: block; opacity: 0.35; }
     .notfor > span { position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%); padding: 3px 11px; border-radius: 99px; font: 500 12px/1.4 var(--ha-font-family-body, Roboto, sans-serif); white-space: nowrap;
       color: var(--primary-text-color); background: var(--card-background-color, #fff); box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary-text-color) 18%, transparent); }

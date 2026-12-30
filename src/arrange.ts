@@ -25,9 +25,17 @@ export function inPreview(el: HTMLElement & { __curioPreview?: boolean }): boole
   for (let i = 0; i < 14 && n; i++) {
     const tag = (n as Element).tagName?.toLowerCase() ?? '';
     if (tag === 'hui-dialog-edit-card' || tag === 'hui-card-preview') return true;
+    // a card in a frame is a preview when the frame is, however deep it stands
+    if (tag === 'curio-frame') i = 0;
     n = (n as Element).parentNode ?? ((n as ShadowRoot).host as Node | undefined) ?? null;
     if (n instanceof ShadowRoot) n = n.host;
   }
+  return false;
+}
+
+/** is it inside one of these, at any depth? */
+export function within(el: Element, tag: string): boolean {
+  for (let n: Element | null = el.parentElement ?? (el.getRootNode() as ShadowRoot).host ?? null; n; n = n.parentElement ?? (n.getRootNode() as ShadowRoot).host ?? null) if (n.localName === tag) return true;
   return false;
 }
 

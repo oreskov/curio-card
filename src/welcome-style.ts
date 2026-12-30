@@ -1,5 +1,5 @@
 /* The look of mode: welcome, one block of lines per theme. The sky's and the ground's colours come from welcome-scene.ts.
-   Only transform and opacity move, so an old wall tablet can keep up. */
+   Only transform and opacity move, so an old wall tablet can keep up. Rain and snow are drawn in welcome-fall.ts. */
 import { css } from 'lit';
 
 export const welcomeCss = css`
@@ -22,11 +22,21 @@ export const welcomeCss = css`
 .air{background:radial-gradient(ellipse 150% 130% at var(--sx) var(--sy),var(--s2) 0,var(--s1) 32%,var(--s0) 78%)}
 .stars circle{fill:var(--star,#fff)}.stars .tw{animation:tw calc(4s*var(--mv,1)) ease-in-out infinite;animation-delay:var(--dl)}
 @keyframes tw{50%{opacity:.25}}
-.cloud{animation:cl calc(60s*var(--mv,1)) linear infinite alternate;animation-delay:var(--dl);fill:var(--cloud)}@keyframes cl{to{transform:translateX(9%)}}
-.wet{background-repeat:repeat;opacity:var(--wo,.4);position:absolute;inset:-240px 0 0}.wxx{overflow:hidden;-webkit-mask:linear-gradient(#0003,#0005 60%,#000 82%);mask:linear-gradient(#0003,#0005 60%,#000 82%)}
-.wet.rain{background-image:var(--rain);background-size:120px 120px;animation:rn calc(.9s*var(--mv,1)) linear infinite;animation-delay:var(--dl)}
-.wet.snow{background-image:var(--snow);background-size:160px 160px;animation:sn calc(14s*var(--mv,1)) linear infinite;animation-delay:var(--dl);opacity:.75}
-@keyframes rn{to{transform:translate(-24px,120px)}}@keyframes sn{to{transform:translate(0,160px)}}
+/* the weather lies in front of the ground, the sun and the house, but behind every word. So the sun's drawing goes back too, and the presses go through to it */
+.front{position:absolute;z-index:-1;pointer-events:none;overflow:hidden}.front>*{position:absolute;left:0}.falls .sun{z-index:-1}.falls .bd{pointer-events:none}.falls .bd>*{pointer-events:auto}
+.sun>.front{z-index:auto}.fall{top:0;width:100%;height:100%}.instrument .front{border-radius:50%/100% 100% 0 0}
+/* the needle reaches into the window, so its tip is there in front of the weather too */
+.ndl{left:calc(50% - .5%)!important;top:-1.6%;width:1%;height:12.7%;border-radius:9px;background:#ff6a3d;transform-origin:50% 825%}
+/* two layers of clouds pass each other. Each is one picture wider than the card, so it can move that far and start over unseen */
+.cd,.fg{--tw:1500px;--go:150s;width:calc(100% + var(--tw));background:var(--c1) 0 0/var(--tw) 100% repeat-x;animation:drift calc(var(--go)*var(--mv,1)) linear infinite;animation-delay:var(--dl)}
+.cd{top:0;height:min(66%,var(--fl)*.86);opacity:.8}.cd.b{--tw:1080px;--go:84s;background-image:var(--c2);height:min(50%,var(--fl)*.62);opacity:.6}.fast .cd{--go:42s}.fast .cd.b{--go:24s}
+.cv3 .cd{opacity:.92}.cv3 .cd.b{opacity:.75}.instrument .front :is(.cd,.fg){--tw:560px}.instrument .front .cd.b{--tw:420px}
+@keyframes drift{to{transform:translateX(calc(var(--tw)*-1))}}.east :is(.cd,.fg){animation-direction:reverse}
+/* under a full cover the light is lower */
+.dim{inset:0 0 auto;height:var(--fl);opacity:0;background:linear-gradient(var(--be),color-mix(in srgb,var(--be) 45%,transparent) 60%,color-mix(in srgb,var(--be) 20%,transparent))}.cv3 .dim{opacity:.62}.cv2 .dim{opacity:.22}.lt .cv3 .dim{opacity:.42}
+.fg{--tw:1700px;--go:120s;background-image:var(--fg);top:calc(var(--fl)*.5);height:calc(var(--fl)*.62);opacity:calc(var(--mi)*.62)}.fg.b{--tw:1200px;--go:74s;top:calc(var(--fl)*.72);height:calc(var(--fl)*.36);opacity:calc(var(--mi)*.75)}
+.front .glow{top:calc(var(--fl)*-.25);width:min(70cqw,560px);height:var(--fl);margin-left:max(-35cqw,-280px);opacity:0;background:radial-gradient(closest-side,#eef2ff,#cdd8ff80 45%,transparent)}
+.lay{fill:#eaf1fb;opacity:.88}.lay.ln{fill:none;stroke:#eaf1fb;stroke-width:1.6;opacity:.5}
 
 .bd{display:flex;flex-direction:column;gap:calc(14px*var(--dk,1));padding:var(--pad)}
 .txt{display:contents}
@@ -130,7 +140,6 @@ export const welcomeCss = css`
 /* on the light themes' dark ground a button that is on is lit up white */
 :is(.glass,.aurora).lt:not(.none,.thin) .gr .bt.on{--t:#1f1c19;--m:#5d564f;color:#1f1c19;background:#fffffff0;border-color:#fff}
 @container w (min-width:1300px){.has-b{display:grid!important;grid-template-columns:minmax(300px,1fr) minmax(0,auto);column-gap:28px;align-items:center;row-gap:calc(13px*var(--dk,1))}.has-b>*{grid-column:1}.has-b>.bts{grid-column:2;grid-row:1/span var(--rows);max-width:430px}.has-b>.bts.fill{width:min(24cqw,360px)}.has-b~.sun,.bd:has(.has-b)>.sun{flex-basis:30%}}
-@container w (max-width:619px){.cloud .c2{display:none}}
 @container w (min-width:620px){
  .sun:not(.last){clip-path:none}
  .bd{flex-direction:row;align-items:center;gap:clamp(22px,3.4cqw,44px);min-height:calc(236px*var(--dk,1));padding:calc(26px*var(--dk,1)) var(--pad) 44px;--pad:30px}
@@ -179,7 +188,7 @@ export const welcomeCss = css`
 
 /* ===== Instrument: a panel with a clock, a window and lamps ===== */
 .vk.instrument{--r:var(--rad,var(--curio-radius,18px));--t:#e9e6df;--m:#a5a299;--line:#3a3b40;--a:var(--curio-accent,var(--curio-led,#f0b04f));--w:var(--curio-led,#f0b04f);--ok:#6fdc8c;--gt:#e9e6dfb0;--sun:#ffd483;--moon:#e6ecf5;--win:#ffc65c;--nf:'Curio Scale','Barlow Semi Condensed','DIN Condensed','Roboto Condensed','Arial Narrow',Inter,sans-serif;--nw:300;--lit:#ffd08a;--tk1:#e9e6df4d;--tk5:var(--a);--pr:8px;--ri:10px;--bg:linear-gradient(180deg,#2a2b2f,#1d1e21);--hl:inset 0 1px 0 #ffffff14;--sh:0 30px 50px -34px #000}
-.instrument .air,.instrument .cl,.instrument>.sky .wet,.instrument>.sky .stars{display:none}
+.instrument .air,.instrument>.sky .stars{display:none}
 .instrument .skin{background:repeating-linear-gradient(90deg,#ffffff05 0 var(--px1),transparent 0 var(--px3))}
 /* the clock stands lit on the panel over the hour's own scale: a line for every minute, and the needle on the one it is */
 .instrument .tm{color:var(--lit);text-shadow:0 0 32px color-mix(in srgb,var(--a) 34%,transparent);margin:0;padding-bottom:max(13px,.2em);line-height:.86;letter-spacing:0;font-size:calc(98px*var(--k,1))}.instrument .tm.ns{padding-bottom:0}
@@ -206,7 +215,7 @@ export const welcomeCss = css`
 .thermal.small .skin{background:repeating-linear-gradient(0deg,#0000001f 0 var(--px1),transparent 0 var(--px3))}
 
 /* ===== without a sky: the background the theme's other cards have ===== */
-.nosky .air,.nosky .stars,.nosky .cl,.nosky .wxx,.aurora.nosky .skin,.glass.nosky .skin{display:none}
+.nosky .air,.nosky .stars,.aurora.nosky .skin,.glass.nosky .skin{display:none}
 .glass.nosky{--bg:radial-gradient(120% 80% at 0 0,#ee9b5d1a,transparent 55%),radial-gradient(90% 70% at 100% 0,#5b9cf014,transparent 60%),linear-gradient(180deg,#ffffff0f,#ffffff05),#141518;--t:#f4f1ec;--m:#a8a29a}
 .glass.nosky:not(.halt){--bg:radial-gradient(120% 80% at 0 0,#ee9b5d1a,transparent 55%),radial-gradient(90% 70% at 100% 0,#5b9cf014,transparent 60%),linear-gradient(180deg,#ffffff0f,#ffffff05),var(--ha-card-background,var(--card-background-color,#141518))}
 .glass.nosky.lt{--bg:radial-gradient(120% 80% at 0 0,#ee9b5d21,transparent 55%),radial-gradient(90% 70% at 100% 0,#5b9cf01c,transparent 60%),linear-gradient(180deg,#fff,#f6f4f1);--t:#1f1c19;--m:#5d564f}
@@ -219,9 +228,9 @@ export const welcomeCss = css`
 /* ===== the person's own choices. Without them nothing here counts ===== */
 .vk.d-compact{--dk:.72;--pad:16px}.vk.d-airy{--dk:1.35;--pad:29px}
 .vk.no-border{border-width:0;--hl:0 0 #0000}.glass.no-border .skin{box-shadow:inset 0 -40px 60px -40px #ffffff14}.vk.no-shadow{--sh:0 0 #0000}
-.still .fx{display:none}.still .sky *,.still .ray,.still .ray path,.still .story p span,.still .mk .rg,.still .beat,.still .cloud{animation:none!important}
+.still .fx{display:none}.still .sky *,.still .ray,.still .ray path,.still .story p span,.still .mk .rg,.still .beat,.still .front *{animation:none!important}
 /* a background with a strength: the sky and the ground fade together, and what is written stays as clear as it was */
-.vk.op{background:none}.op .sky,.op .soil,.op .hill{opacity:var(--op)}.op.aurora .skin{opacity:calc(var(--au)*.62)}
+.vk.op{background:none}.op .sky,.op:not(.instrument) .front,.op .soil,.op .hill{opacity:var(--op)}.op.aurora .skin{opacity:calc(var(--au)*.62)}
 .op:is(.nosky,.instrument)::before{content:'';position:absolute;inset:0;z-index:-2;border-radius:inherit;background:var(--bg,var(--s0));opacity:var(--op)}
 .op:is(.glass,.aurora){-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
 /* a dark card on a light dashboard: what shines through is dimmed, or white text would stand on white */
@@ -240,11 +249,11 @@ export const welcomeCss = css`
 .vk .col{--t:var(--bc);color:var(--bc);--g1:var(--bc);--g2:var(--bc);--g3:var(--bc)}.vk .col .tm,.vk .col .wx b{color:var(--bc)}.instrument .col{--a:var(--bc)}.vk .col .dt,.vk .col :is(small,span:not(.mq)){color:color-mix(in srgb,var(--bc) 78%,transparent)}.vk .sen.col{color:color-mix(in srgb,var(--bc) 86%,transparent)}.vk .wx.col b{color:var(--bc)}
 .w-thin{--nw:200}.w-normal{--nw:400}.w-bold{--nw:650}.vk.aurora :is(.w-thin,.w-normal,.w-bold) .tm{font-weight:var(--nw)}.vk :is(.w-thin,.w-normal,.w-bold) .tm{font-weight:var(--nw)}
 .sec{font-variant-numeric:tabular-nums;min-width:1.3em;display:inline-block;text-align:left}
-/* a bigger clock never grows past the card */
+/* a bigger clock never grows past the card. Thermal's letters are all as wide as each other, so its clock is the widest */
 .sz .tm,.ext .tm{max-width:100%;white-space:nowrap}
 .wm{display:inline-flex;align-items:center;gap:4px}.vk .wm ha-icon{font-size:calc(17px*var(--k,1));color:var(--m)}
 .dys{display:flex;gap:4px 20px;flex:1 0 100%;max-width:420px;margin-top:4px}.ta-center .dys{max-width:none}.dys>div{flex:0 1 auto;min-width:34px;display:flex;flex-direction:column;align-items:center;gap:3px;text-align:center}.dys small{font-size:calc(12.5px*var(--k,1))}.dys small::first-letter{text-transform:uppercase}.dys b{font-size:calc(15px*var(--k,1))}.small .dys,.small .wm{display:none}
-@container (max-width:619px){.vk:not(.small) .sz .tm{font-size:min(calc(88px*var(--k,1)),33cqw)}.vk:not(.small) .ext .tm{font-size:min(calc(88px*var(--k,1)),25cqw)}.vk:not(.small) .two .tm{font-size:min(calc(88px*var(--k,1)),22cqw)}.instrument:not(.small) .sz .tm{font-size:min(calc(98px*var(--k,1)),32cqw)}.instrument:not(.small) .ext .tm{font-size:min(calc(98px*var(--k,1)),25cqw)}.instrument:not(.small) .two .tm{font-size:min(calc(98px*var(--k,1)),21cqw)}}
+@container (max-width:619px){.vk:not(.small) .sz .tm{font-size:min(calc(88px*var(--k,1)),33cqw)}.vk:not(.small) .ext .tm{font-size:min(calc(88px*var(--k,1)),25cqw)}.vk:not(.small) .two .tm{font-size:min(calc(88px*var(--k,1)),22cqw)}.thermal:not(.small) .sz:not(.ext) .tm{font-size:min(calc(88px*var(--k,1)),29cqw)}.instrument:not(.small) .sz .tm{font-size:min(calc(98px*var(--k,1)),32cqw)}.instrument:not(.small) .ext .tm{font-size:min(calc(98px*var(--k,1)),25cqw)}.instrument:not(.small) .two .tm{font-size:min(calc(98px*var(--k,1)),21cqw)}}
 
 /* the text glides when there is no room, and only the side with hidden text fades */
 .mq{display:inline}.hi{overflow:hidden;white-space:nowrap;max-width:100%;padding-bottom:.12em;margin-bottom:-.12em}
@@ -299,6 +308,8 @@ export const welcomeCss = css`
 /* a colour of your own stays readable on a light card */
 :is(.lt,.none.halt) .nt.nc{--nk:color-mix(in srgb,var(--nc) 34%,var(--t));--ic:color-mix(in srgb,var(--nc) 58%,var(--t))}
 .still :is(.ping,.soft,.ev,.bar em){animation:none}.sole small{color:var(--t);font-size:calc(14px*var(--k,1))}.n-tile.sole small{grid-column:auto}.n-number.sole small{font-size:calc(17px*var(--k,1))}.nt.go{cursor:pointer}
+/* AM and PM beside it in a very narrow card */
+@container (max-width:310px){.vk:not(.small) .clk:not(.sz,.ext,.two) .tm:has(small){font-size:min(calc(88px*var(--k,1)),25cqw)}}
 @container (max-width:330px){.thermal:not(.small) .sz:not(.ext) .tm{font-size:min(calc(88px*var(--k,1)),26cqw)}.thermal:not(.small) .ext .tm,.thermal:not(.small) .clk:not(.sz) .tm:has(small){font-size:min(calc(88px*var(--k,1)),21cqw)}}
 /* a moment by itself */
 .ping{fill:none;stroke:var(--c);stroke-width:1.6;opacity:0;transform-box:fill-box;transform-origin:center;animation:ping 3.3s ease-out var(--d) 4}@keyframes ping{0%{opacity:.9;transform:scale(.8)}to{opacity:0;transform:scale(3.4)}}

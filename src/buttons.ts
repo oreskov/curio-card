@@ -6,8 +6,8 @@ import { translator } from './i18n';
 import { sees, type Viewer, type Who } from './viewer';
 import { createRequire, toNum } from './engine/filter';
 import { levelOf } from './engine/level';
-import { fmtNum, isActive, stateText } from './engine/model';
-import { turnedBy, turnedOn } from './engine/target';
+import { fmtNum, stateText } from './engine/model';
+import { onNow, turnedBy, turnedOn } from './engine/target';
 
 /** a button of your own, as on the other cards. With an entity it takes its name, icon and state from there, and a tap does what fits it */
 export interface WelcomeButton extends CustomButton, Who {
@@ -38,6 +38,8 @@ export interface WelcomeButton extends CustomButton, Who {
   menu_glow_when?: 'open' | 'always';
   /** in a menu: up to two entities whose values stand on the row, such as a room's temperature and humidity */
   values?: string[];
+  /** on a separator whose title follows the card that is out: the room the numbers are about while this button's card is */
+  area?: string;
   /** the state after the name, yes or no. Without it the card's own setting decides */
   state?: boolean;
 }
@@ -103,16 +105,17 @@ export const btnsOf = (hass: HomeAssistant, list: unknown, u: Viewer, key: strin
   if (!x || typeof x !== 'object' || !sees(x, u) || !showIf(hass, x)) return [];
   if (isHead(x)) return inner ? [{ key: `${key}-${k}`, name: x.type === 'section' ? String(x.label ?? '').trim() : '', icon: '', e: '', on: false, dead: true, state: '', b: x, head: true }] : [];
   const so = x.entity ? hass.states[x.entity] : undefined; const dom = x.entity?.split('.')[0] ?? '';
-  const lit = litOf(x.tap_action); if (lit === 'closed') return [];
   // a menu lights up when something in it is on, and nobody gets one with nothing in it
   if (!inner && Array.isArray(x.menu)) {
     const m = heads(btnsOf(hass, x.menu, u, `${key}-${k}m`, true)); if (x.menu.some((y) => y && !isHead(y)) && !m.length) return [];
     return [{ key: `${key}-${k}`, name: x.name || '', icon: x.icon || 'mdi:menu-open', e: '', on: x.menu_lit !== false && m.some((y) => y.on), dead: !m.length, state: '', b: x, menu: m }];
   }
+  const lit = litOf(x.tap_action); if (lit === 'closed') return [];
   // without an entity of its own it shows how what it turns on and off is
   const by = !x.entity && !lit ? turnedOn(hass, x.tap_action) : undefined;
   const act = dom !== 'scene' && dom !== 'button' && dom !== 'input_button' && dom !== 'script' || so?.state === 'on';
-  return [{ key: `${key}-${k}`, name: x.name || (x.entity ? nameOf(hass, x.entity) : ''), icon: x.icon ?? '', e: x.entity ?? '', on: lit ? lit === 'on' : by ? by.on : !!so && act && !!isActive(dom, so.state) && toNum(so.state) === null, dead: lit === 'gone' || !!x.entity && (!so || so.state === 'unavailable'), state: by ? stateText(hass, by.so) : so && act ? stateText(hass, so) : '', b: x, ...(by ? { s: by.so.entity_id } : {}), ...((lit === 'on' || lit === 'off') && tellsCard(x.tap_action) ? { card: cardOut(hass, lit === 'on') } : {}), ...(inner ? row(hass, x, by?.so ?? so, lit ? lit === 'on' : by ? by.on : !!so && !!isActive(dom, so.state)) : {}) }];
+  const on = lit ? lit === 'on' : by ? by.on : !!so && act && onNow(so);
+  return [{ key: `${key}-${k}`, name: x.name || (x.entity ? nameOf(hass, x.entity) : ''), icon: x.icon ?? '', e: x.entity ?? '', on, dead: lit === 'gone' || !!x.entity && (!so || so.state === 'unavailable'), state: by ? stateText(hass, by.so) : so && act ? stateText(hass, so) : '', b: x, ...(by ? { s: by.so.entity_id } : {}), ...((lit === 'on' || lit === 'off') && tellsCard(x.tap_action) ? { card: cardOut(hass, lit === 'on') } : {}), ...(inner ? row(hass, x, by?.so ?? so, on) : {}) }];
 });
 /** what a gesture on the button does, or nothing */
 export function actOf(x: Btn, g: 'tap' | 'hold' | 'double_tap'): ActionConfig | undefined {

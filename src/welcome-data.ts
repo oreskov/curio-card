@@ -7,6 +7,7 @@ import { isIn, personal, sees, type Mine, type Viewer, type Who } from './viewer
 import { areaIdOf, clock, createFilterEngine, createRequire, resolveTarget, splitList, toNum } from './engine/filter';
 import { fmtNum, stateText } from './engine/model';
 import { countOf, foundOf, minuteOf, sunOf } from './engine/house';
+import { momentIn } from './engine/dates';
 import { lineOf, momentsOf, type MomentKind } from './moments';
 import { guessStory, isTime, tellNow, type Tell } from './stories';
 import { fold } from './editor/search';
@@ -281,7 +282,7 @@ export function timeParts(min: number, h12: boolean): { time: string; ap?: strin
   const m = ((Math.round(min) % 1440) + 1440) % 1440; const h = Math.floor(m / 60); const mm = String(m % 60).padStart(2, '0');
   return h12 ? { time: `${h % 12 || 12}:${mm}`, ap: h < 12 ? 'AM' : 'PM' } : { time: `${String(h).padStart(2, '0')}:${mm}` };
 }
-export const timeText = (min: number, h12: boolean) => { const p = timeParts(min, h12); return p.ap ? `${p.time} ${p.ap}` : p.time; };
+export const timeText = (min: number, h12: boolean) => { const p = timeParts(min, h12); return p.ap ? `${p.time}\u00a0${p.ap}` : p.time; };
 /** the ISO week, as calendars here count it */
 export function weekOf(key: string): number {
   const d = new Date(`${key}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
@@ -293,6 +294,8 @@ export function dateText(hass: HomeAssistant, d: Date, f: DateFormat | undefined
   return f === 'week' ? `${s} · ${t('wc_week').replace('{n}', String(weekOf(dayKey(d, hass))))}` : s;
 }
 export const dayKey = (d: Date, hass: HomeAssistant) => new Intl.DateTimeFormat('en-CA', { timeZone: zone(hass) }).format(d);
+/** the day after. Counted in days and not in hours, as a day has 23 or 25 of them when the clocks change */
+export const nextDay = (key: string) => new Date(Date.parse(`${key}T12:00:00Z`) + 864e5).toISOString().slice(0, 10);
 
 /* ---------------- sentences: text with pieces that stand out and can be tapped ---------------- */
 export interface Bit { /** a time that takes a small letter inside a sentence */ k?: boolean; v: string; b?: boolean; e?: string }
@@ -309,8 +312,18 @@ export const nameOf = (hass: HomeAssistant, id: string) => String(hass.states[id
 /* ---------------- facts ---------------- */
 const firstOf = (hass: HomeAssistant, d: string) => Object.keys(hass.states).filter((id) => id.startsWith(d + '.') && !hass.entities?.[id]?.hidden).sort()[0] as string | undefined;
 export const weatherId = (hass: HomeAssistant, c: WelcomeConfig) => c.weather || firstOf(hass, 'weather');
-export type SkyWeather = 'clear' | 'few' | 'cloud' | 'rain' | 'pour' | 'snow';
-export const skyOf = (s?: string): SkyWeather => (({ cloudy: 'cloud', partlycloudy: 'few', fog: 'cloud', 'windy-variant': 'cloud', lightning: 'cloud', rainy: 'rain', hail: 'pour', pouring: 'pour', 'lightning-rainy': 'pour', snowy: 'snow', 'snowy-rainy': 'snow' } as Record<string, SkyWeather>)[s ?? ''] ?? 'clear');
+export type SkyWeather = 'clear' | 'few' | 'cloud' | 'wind' | 'gale' | 'fog' | 'rain' | 'pour' | 'sleet' | 'snow' | 'hail' | 'thunder' | 'storm';
+export const skyOf = (s?: string): SkyWeather => (({ cloudy: 'cloud', partlycloudy: 'few', fog: 'fog', windy: 'wind', 'windy-variant': 'gale', lightning: 'thunder', rainy: 'rain', hail: 'hail', pouring: 'pour', 'lightning-rainy': 'storm', snowy: 'snow', 'snowy-rainy': 'sleet' } as Record<string, SkyWeather>)[s ?? ''] ?? 'clear');
+const MPS: Record<string, number> = { 'm/s': 1, 'km/h': 1 / 3.6, mph: 0.447, kn: 0.514, 'ft/s': 0.305 };
+const POINTS = ['n', 'nne', 'ne', 'ene', 'e', 'ese', 'se', 'sse', 's', 'ssw', 'sw', 'wsw', 'w', 'wnw', 'nw', 'nnw'];
+/** how far rain leans for each pixel it falls, below zero towards the left. The picture looks south, with sunrise at the left, so wind
+    from the west comes in from the right. Wind towards or away from you still leans a little, and so does rain without a wind sensor */
+export function leanOf(a: Record<string, any> = {}): number {
+  const w = toNum(a.wind_speed), p = POINTS.indexOf(String(a.wind_bearing ?? '').toLowerCase()), b = p < 0 ? toNum(a.wind_bearing) : p * 22.5;
+  if (w === null) return -0.12;
+  const force = Math.min(0.62, (w * (MPS[a.wind_speed_unit] ?? 1 / 3.6)) / 22);
+  return Math.round((b === null ? -force : force * Math.sin((b * Math.PI) / 180)) * 50) / 50 || -0.02;
+}
 const deg = (v: unknown, lang: string) => { const n = toNum(v as any); return n === null ? '' : `${fmtNum(Math.round(n), lang)}°`; };
 
 const areaOf = (hass: HomeAssistant, id: string) => areaIdOf(hass, id) ?? undefined;
@@ -419,7 +432,7 @@ export function pricesOf(hass: HomeAssistant, id: string): Slot[] {
 /** when a sensor that holds one price says that price is: at 17:45:00, or a full time */
 function ownTime(so: HassEntity, now: number, tomorrow: boolean, hass: HomeAssistant): number | undefined {
   const a = String(so.attributes.at ?? so.attributes.start ?? ''); const m = /^(\d\d?):(\d\d)/.exec(a);
-  if (m) return now - (now % 6e4) + (Number(m[1]) * 60 + Number(m[2]) - Math.floor(minuteOf(new Date(now), hass))) * 6e4 + (tomorrow ? 864e5 : 0);
+  if (m) { const today = dayKey(new Date(now), hass); const [y, mo, d] = (tomorrow ? nextDay(today) : today).split('-').map(Number); return momentIn({ y, m: mo, d, h: Number(m[1]), mi: Number(m[2]) }, zone(hass)); }
   const at = Date.parse(a); return isFinite(at) ? at : undefined;
 }
 export function priceAhead(hass: HomeAssistant, x: Pick<Topic, 'entity' | 'show' | 'as_is'>, now: number): { v: number; at?: number } | null {
@@ -442,8 +455,8 @@ export function guessPrice(hass: HomeAssistant, id: string): PriceShow | undefin
   const tm = has('tomorrow', 'i morgen', 'i_morgen'); const k = has('max', 'highest', 'højest', 'hojest') ? 'max' : has('min', 'lowest', 'lavest') ? 'min' : has('mean', 'average', 'gennemsnit') ? 'rest' : undefined;
   return k && (tm ? (k === 'rest' ? 'tomorrow' : `tomorrow_${k}`) : k) as PriceShow | undefined;
 }
-/** kl. 22, i morgen kl. 3 */
-const whenText = (hass: HomeAssistant, at: number, now: number, t: Translator, lang: string, plain = false) => { const d = new Date(at); return `${plain || dayKey(d, hass) === dayKey(new Date(now), hass) ? '' : `${t('wc_tomorrow')} `}${t('wc_at')} ${hourText(hass, at, lang)}`; };
+/** kl. 22, i morgen kl. 3. The hour never moves to the next line alone */
+const whenText = (hass: HomeAssistant, at: number, now: number, t: Translator, lang: string, plain = false) => { const d = new Date(at); return `${plain || dayKey(d, hass) === dayKey(new Date(now), hass) ? '' : `${t('wc_tomorrow')} `}${t('wc_at')}\u00a0${hourText(hass, at, lang)}`; };
 /** a whole hour is said as an hour: kl. 20, 8 PM */
 const hourText = (hass: HomeAssistant, ms: number, lang: string) => { const h12 = is12(hass, lang); const s = timeText(minuteOf(new Date(ms), hass), h12); return h12 ? s.replace(':00', '') : lang.startsWith('da') ? s.replace(':00', '').replace(/^0(\d)/, '$1') : s; };
 
@@ -614,19 +627,24 @@ export function alertHits(hass: HomeAssistant, a: Alert): string[] {
   return [...out];
 }
 export interface Hit { key: string; id: string; title: string; sub: string; icon?: string; color?: string; tap?: ActionConfig; level?: 'calm' | 'urgent'; place?: AlertPlace; look?: AlertLook; btns?: Btn[]; many?: { id: string; name: string }[] }
-const OPENS = new Set(['door', 'window', 'garage_door', 'opening', 'gate']);
+export const OPENS = new Set(['door', 'window', 'garage_door', 'opening', 'gate']);
+/** what a message can tell about an entity now: its name, its state, and how long it has been so. A number moves all the time, so it has no time */
+export function factsOf(hass: HomeAssistant, id: string, t: Translator) {
+  const so = hass.states[id]; const num = so ? toNum(so.state) !== null : false;
+  const since = so && !num ? Date.parse(so.last_changed ?? '') : NaN; const ms = clock.now() - since;
+  return { so, n: so ? nameOf(hass, id) : '', st: so ? stateText(hass, so) : '', num, ms, time: isFinite(ms) ? lasted(ms, t) : '' };
+}
+/** "12 min", or "just now" within the first */
+export const lasted = (ms: number, t: Translator) => (ms < 60000 ? t('wc_just') : forWords(Math.floor(ms / 60000) * 60000, t).split(' ').slice(0, 4).join(' '));
 /** between the keys of several gathered in one message */
-const ALSO = ' & ';
+export const ALSO = ' & ';
 export function hitsOf(hass: HomeAssistant, alerts: Alert[], u: Viewer, t: Translator): Hit[] {
   const out: Hit[] = [];
   alerts.forEach((a, i) => {
     if (!a || !sees(a, u)) return;
     const mine: Hit[] = [];
     for (const id of alertHits(hass, a)) {
-      const so = hass.states[id]; const n = so ? nameOf(hass, id) : ''; const st = so ? stateText(hass, so) : '';
-      const num = so ? toNum(so.state) !== null : false;
-      const since = so && !num ? Date.parse(so.last_changed ?? '') : NaN; const ms = clock.now() - since;
-      const time = isFinite(ms) ? (ms < 60000 ? t('wc_just') : forWords(Math.floor(ms / 60000) * 60000, t).split(' ').slice(0, 4).join(' ')) : '';
+      const { so, n, st, num, ms, time } = factsOf(hass, id, t);
       const dc = so?.attributes.device_class;
       const title = a.text ? bits(a.text, { name: n, state: st, time, names: n, count: '1' }).map((b) => b.v).join('') : id.startsWith('binary_sensor.') && OPENS.has(dc) ? t(dc === 'window' ? 'wc_a_open_w' : 'wc_a_open').replace('{name}', n) : dc === 'battery' && num ? t(/batter/i.test(n) ? 'wc_a_batt_n' : 'wc_a_batt').replace('{name}', n).replace('{state}', st) : `${n}: ${st}`;
       // put aside with the cross it stays away until it happens again; a number moves all the time, so it stays away for half a day
@@ -657,6 +675,20 @@ export function hush(keys: string) {
   try { localStorage.setItem(HUSH, JSON.stringify(hushed)); } catch { /* private mode: it stays away until the page is loaded again */ }
 }
 
+/** back again: what was put aside is told once more */
+export function unhush(keys: string) {
+  const all = readHush(); keys.split(ALSO).forEach((k) => delete all[k]); hushed = all;
+  try { localStorage.setItem(HUSH, JSON.stringify(all)); } catch { /* private mode: it was only kept on this page */ }
+}
+/** the same thing under another key: it stays put aside, and no longer than it would have been */
+export function hushAlso(key: string, from: string) {
+  const at = hushedAt(from); if (!at) return;
+  hushed = { ...readHush(), [key]: at };
+  try { localStorage.setItem(HUSH, JSON.stringify(hushed)); } catch { /* private mode: it is only kept on this page */ }
+}
+/** when it was put aside, or 0 */
+export const hushedAt = (key: string): number => (hushed ??= readHush())[key] ?? 0;
+
 /* ---------------- everything the card draws ---------------- */
 export interface Person { id: string; name: string; home: boolean; where: string; pic?: string; icon?: string }
 export interface Forecast { temperature?: number; templow?: number; condition?: string; datetime?: string }
@@ -664,7 +696,7 @@ export interface Forecast { temperature?: number; templow?: number; condition?: 
 export interface Note { v: string; l: string; icon: string; bits: Bit[]; at: TopicPlace; x: Topic }
 export type Part = { type: BlockType; i: number; tap?: ActionConfig } & Partial<{ time: string; ap: string; sec: boolean; date: string; text: string; lines: Bit[][]; notes: Note[]; hits: Hit[]; own: boolean; people: Person[]; icon: string; temp: string; note: string; e: string; days: Day[]; btns: Btn[]; more: { icon: string; v: string }[]; one: Block }>;
 export interface Day { d: string; icon: string; hi: string; lo: string }
-export interface Model { parts: Part[]; min: number; rise: number; set: number; sun: boolean; left: number; up: boolean; lamps: number; weather: SkyWeather; blank: boolean; h12: boolean }
+export interface Model { parts: Part[]; min: number; rise: number; set: number; sun: boolean; left: number; up: boolean; lamps: number; weather: SkyWeather; /** how far rain leans, see leanOf */ lean: number; blank: boolean; h12: boolean }
 const W_ICON: Record<string, string> = { 'clear-night': 'mdi:weather-night', cloudy: 'mdi:weather-cloudy', exceptional: 'mdi:alert-circle-outline', fog: 'mdi:weather-fog', hail: 'mdi:weather-hail', lightning: 'mdi:weather-lightning', 'lightning-rainy': 'mdi:weather-lightning-rainy', partlycloudy: 'mdi:weather-partly-cloudy', pouring: 'mdi:weather-pouring', rainy: 'mdi:weather-rainy', snowy: 'mdi:weather-snowy', 'snowy-rainy': 'mdi:weather-snowy-rainy', sunny: 'mdi:weather-sunny', windy: 'mdi:weather-windy', 'windy-variant': 'mdi:weather-windy-variant' };
 
 /** the same fact in few words, for a sentence that has a place of its own: a value and what it is */
@@ -741,7 +773,7 @@ export function buildModel(hass: HomeAssistant, c: WelcomeConfig, u: Viewer, fc:
       if (gone(so)) return;
       p.e = id; p.icon = W_ICON[so!.state === 'sunny' && sun?.light === false ? 'clear-night' : so!.state] ?? 'mdi:weather-partly-cloudy';
       p.temp = tempOf(hass, b.entity ? { ...c, temperature: undefined } : c, id, lang).d;
-      const today = dayKey(d, hass); const tm = dayKey(new Date(+d + 864e5), hass); const f = fc?.find((x) => x.datetime && dayKey(new Date(x.datetime), hass) === tm);
+      const today = dayKey(d, hass); const tm = nextDay(today); const f = fc?.find((x) => x.datetime && dayKey(new Date(x.datetime), hass) === tm);
       const fw = f?.condition ? t(`wc_w_${f.condition}`, '') : '';
       const now = stateText(hass, so);
       p.note = b.note === 'none' ? '' : b.note !== 'now' && b.note !== 'days' && f && f.temperature !== undefined && fw ? t('wc_tm').replace('{t}', deg(f.temperature, lang)).replace('{w}', fw) : now;
@@ -764,7 +796,8 @@ export function buildModel(hass: HomeAssistant, c: WelcomeConfig, u: Viewer, fc:
     parts.push(p);
   });
   const calm = sun ? sun : { rise: 0.25, set: 0.75, light: min >= 360 && min < 1080, left: 0 };
-  return { parts, min, rise: calm.rise * 24, set: calm.set * 24, sun: !!sun, left: calm.left, up: calm.light, lamps: c.house === false ? 0 : Math.min(5, lampsOn(hass, c)), weather: c.sky_weather === false ? 'clear' : skyOf(wid ? hass.states[wid]?.state : undefined), blank: !all.length, h12 };
+  const weather = c.sky_weather === false ? 'clear' : skyOf(wid ? hass.states[wid]?.state : undefined);
+  return { parts, min, rise: calm.rise * 24, set: calm.set * 24, sun: !!sun, left: calm.left, up: calm.light, lamps: c.house === false ? 0 : Math.min(5, lampsOn(hass, c)), weather, lean: weather === 'clear' ? 0 : leanOf(hass.states[wid!]?.attributes), blank: !all.length, h12 };
 }
 
 /** the lane a block's buttons stand in without a place of their own, or nothing where there are no lanes: beside the text and in full width */

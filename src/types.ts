@@ -1,4 +1,5 @@
 import type { Reveal } from './reveal';
+import type { Held } from './frame';
 export interface HassEntity {
   entity_id: string;
   state: string;
@@ -177,6 +178,8 @@ export interface EntityOverrides extends Who {
   media_time?: 'auto' | 'show' | 'hide';
   /** films and series: auto (10 seconds back and forward; a series on the large player also has previous and next), seconds, tracks (previous and next) or both */
   media_skip?: 'auto' | 'seconds' | 'tracks' | 'both';
+  /** players: the cover's colours behind the item. Empty: calm on filled tiles, none elsewhere */
+  media_cover?: CoverBg;
   select_style?: 'pills' | 'menu' | 'auto';
   /** the stripe indicator: auto (straight in lists, along the corners elsewhere), curved or straight */
   stripe_shape?: 'auto' | 'curved' | 'straight';
@@ -263,8 +266,11 @@ export interface CardConfig extends Who {
   visibility?: unknown;
   type: string;
   /** separator: the card is a line between other cards, see separator.ts for its settings.
-      welcome: a clock, a greeting and a living sky, see welcome-data.ts */
-  mode?: 'separator' | 'welcome';
+      welcome: a clock, a greeting and a living sky, see welcome-data.ts
+      cards: a frame that holds other cards, see frame.ts */
+  mode?: 'separator' | 'welcome' | 'cards' | 'messages';
+  /** mode: cards. The cards in the frame */
+  cards?: Held[];
   title?: string;
   /** what a person has of their own, by user id or name, see personal-card.ts */
   looks?: Record<string, Partial<Pick<CardConfig, 'theme' | 'scheme' | 'color_mode' | 'color'>> & { title?: string | null }>;
@@ -307,6 +313,7 @@ export interface CardConfig extends Who {
   stripe_gap?: number;
   media_time?: 'auto' | 'show' | 'hide';
   media_skip?: 'auto' | 'seconds' | 'tracks' | 'both';
+  media_cover?: CoverBg;
   media_compact?: boolean;
   secondary_info?: string[] | string;
   /** colour of that line: item (the item's own) or any colour. Empty: the theme's */
@@ -475,7 +482,13 @@ export interface ButtonLook extends Who {
   show?: 'both' | 'icon' | 'text';
   /** not shown on the card */
   hidden?: boolean;
+  /** only shown while this is met, as on a button of one's own */
+  show_if?: Rule[];
+  /** the button that groups speakers, in a list and a grid: before the other buttons, beside the volume or last */
+  place?: 'start' | 'beside' | 'end';
 }
+
+export type CoverBg = 'none' | 'calm' | 'strong';
 
 export type Kind =
   | 'light'
@@ -517,10 +530,6 @@ export interface Item {
   unit: string;
   /** the line comes from secondary_info */
   subCustom?: boolean;
-  /** the chosen line in full, before the main value is left out of it (see subFor in render/item) */
-  subFull?: string[];
-  /** the main value as the line would write it, to leave it out where the item already shows it */
-  subSkip?: string;
   /** secondary line */
   sub: string;
   active: boolean;

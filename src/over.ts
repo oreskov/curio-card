@@ -29,7 +29,8 @@ function fit(o: HTMLElement) {
   const size = new Map(shown.map((e) => [e, e === icon ? wide(e) : e === value && numeric ? Math.max(text(e), longest) : text(e)]));
   // in a list row a name takes a third at most
   if (row && name && size.has(name) && size.get(name)! > o.clientWidth * 0.3) size.set(name, o.clientWidth * 0.3 >= NAME ? o.clientWidth * 0.3 : Infinity);
-  if (value) value.style.minWidth = row && numeric ? `${Math.ceil(longest)}px` : '';
+  // measured while it opens it can be a hair off, which must not become a whole pixel
+  if (value) value.style.minWidth = row && numeric ? `${Math.ceil(longest - 0.1)}px` : '';
   const sum = (l: HTMLElement[]) => l.reduce((a, e) => a + size.get(e)! + gap, 0);
   const has = (...l: (HTMLElement | null)[]) => shown.filter((e) => l.includes(e)); const last = has(value).length ? has(value) : has(name);
   const sets = (sw ? [shown, has(name, value), last] : [shown, has(icon, value), last]).filter((l) => l.length);

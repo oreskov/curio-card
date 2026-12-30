@@ -11,10 +11,10 @@ export const CARD_MINE: Mine = { keys: new Set(['theme', 'scheme', 'color_mode',
 const obj = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v);
 export const limited = (w: unknown): w is Who => obj(w) && ((w.for !== undefined && w.for !== null) || (Array.isArray(w.not_for) ? w.not_for.length > 0 : !!w.not_for));
 const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
-/** every place in the card that only some see: the card itself, entities and headings, customize, groups and buttons */
+/** every place in the card that only some see: the card itself, entities and headings, customize, groups, buttons, and the cards in a frame */
 export function limits(c: CardConfig): Who[] {
   const rows = [...list(c.entities), ...list(c.customize)];
-  const all: unknown[] = [c, ...rows, ...list(c.group_rules), ...list(c.title_buttons), ...list(c.buttons), ...rows.flatMap((r) => [...list(r?.buttons), ...(obj(r?.button_look) ? Object.values(r.button_look) : [])])];
+  const all: unknown[] = [c, ...rows, ...list(c.cards), ...list(c.group_rules), ...list(c.title_buttons), ...list(c.buttons), ...rows.flatMap((r) => [...list(r?.buttons), ...(obj(r?.button_look) ? Object.values(r.button_look) : [])])];
   // group_look: grouping, then group. button_look: type, then button
   for (const m of [c.group_look, c.button_look]) if (obj(m)) for (const g of Object.values(m)) if (obj(g)) all.push(...Object.values(g));
   return all.filter(limited);

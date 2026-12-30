@@ -1,6 +1,7 @@
 /* mode: welcome. A clock, a greeting, a sentence about the house, what needs you now, and a sky that follows the day.
    It is built of blocks, and every block knows who may see it, so one card looks different for each person in the house.
    welcome-data.ts works out what to say, welcome-scene.ts draws the sky, and this file puts it together. */
+import { ledBy, ledCss } from './leads';
 import { keyed } from 'lit/directives/keyed.js';
 import { lineOf, MOMENT_COLOR, momentsOf, type Moment } from './moments';
 import { minuteOf } from './engine/house';
@@ -9,6 +10,7 @@ import { styleMap } from 'lit/directives/style-map.js';
 import type { ActionConfig, HomeAssistant, ThemeId } from './types';
 import { resolveAction, tipOf } from './engine/action';
 import { fitAction } from './engine/fit';
+import { foretell } from './engine/target';
 import { actOf, inertBtn, laneOf, LANES, pressedOf, showOf } from './buttons';
 import { buttonLanes } from './welcome-data';
 import { interact, type Gesture } from './interact';
@@ -26,7 +28,8 @@ import { measuring, rect, rects } from './size';
 import { keepPixels } from './pixels';
 import { lessMotion } from './separator';
 import { ALERT_LOOKS, ALERT_PLACES, type AlertPlace, AS, clockSpot, forViewer, buildModel, momentBits, type Bit, type Block, type Btn, type Note, type TopicPlace, hush, blocksOf, sees, timeText, viewerOf, weatherId, type Forecast, type Hit, type Model, type Part, type WelcomeConfig } from './welcome-data';
-import { defs, nightness, orbit, RAIN, scene, SKINS, skyAt, SNOW, STARS, veil } from './welcome-scene';
+import { defs, nightness, mistOf, orbit, scene, SKIES, SKINS, skyAt, STARRY, STARS, topAt, veil } from './welcome-scene';
+import { Fall, type Fallen } from './welcome-fall';
 import { welcomeCss } from './welcome-style';
 import { moveFocus } from './focus';
 
@@ -40,7 +43,7 @@ const SIZE: Record<string, [number, number]> = { s: [0.78, 0.88], l: [1.25, 1.2]
 const NSIZE: Record<string, number> = { s: 0.86, l: 1.25, xl: 1.55 };
 /** so many alerts at once, when all of them are shown */
 const MANY = 6;
-const eye = typeof IntersectionObserver === 'undefined' ? undefined : new IntersectionObserver((es) => es.forEach((e) => e.target.toggleAttribute('away', !e.isIntersecting)));
+const eye = typeof IntersectionObserver === 'undefined' ? undefined : new IntersectionObserver((es) => es.forEach((e) => (e.target as CurioWelcome).seen(e.isIntersecting)));
 
 /** lanes without room for all on one line become an even grid, as many beside each other as the widest allows */
 function evenGrid(b: HTMLElement) {
@@ -58,7 +61,7 @@ function evenGrid(b: HTMLElement) {
 
 export class CurioWelcome extends LitElement {
   static properties = { hass: { attribute: false }, config: { attribute: false }, preview: { type: Boolean } };
-  static styles = [welcomeCss, chevCss];
+  static styles = [welcomeCss, chevCss, ledCss];
   hass?: HomeAssistant;
   config?: WelcomeConfig;
   /** in the editor: shows the card as the person chosen under See as, and nothing is put aside */
@@ -91,8 +94,10 @@ export class CurioWelcome extends LitElement {
     this._ro?.disconnect(); this._seen = undefined;
     document.fonts?.removeEventListener?.('loadingdone', this._fonts);
     clearTimeout(this._timer); clearTimeout(this._secT); clearTimeout(this._armT); this._armed = ''; this._menu.drop(); clearTimeout(this._rest); cancelAnimationFrame(this._raf); this._T = undefined; clearTimeout(this._evT); this._ev = undefined; this._due = undefined;
-    this._forecastOff(); this._pxOff?.();
+    this._forecastOff(); this._pxOff?.(); this._rain.stop();
   }
+  /** nothing moves in a card that is scrolled away */
+  seen(on: boolean) { this.toggleAttribute('away', !on); this._rain.awake(on); }
 
   /* ---------------- when to draw ---------------- */
   private _timer?: ReturnType<typeof setTimeout>;
@@ -170,7 +175,7 @@ export class CurioWelcome extends LitElement {
       let l: any[] = Array.isArray(e?.forecast) ? e.forecast : [];
       if (kind === 'twice_daily') l = l.filter((x) => x.is_daytime !== false);
       // by the hour: the early afternoon speaks for the day
-      if (kind === 'hourly') l = l.filter((x) => { const h = new Date(x.datetime).getHours(); return h >= 12 && h <= 14; });
+      if (kind === 'hourly') l = l.filter((x) => { const m = minuteOf(new Date(x.datetime), this.hass!); return m >= 720 && m < 900; });
       this._fc = l; this.requestUpdate();
     }, { type: 'weather/subscribe_forecast', entity_id: id, forecast_type: kind }).catch(() => undefined);
   }
@@ -181,6 +186,7 @@ export class CurioWelcome extends LitElement {
     if (!a?.action || a.action === 'more-info') return this._more((a as any)?.entity ?? own);
     const x: any = own ? resolveAction(this.hass, own, a) : { ...a };
     if (x.action === 'call-service') { x.action = 'perform-action'; x.perform_action = x.service; delete x.service; }
+    foretell(this.hass, x, own, () => this._redraw());
     for (const y of fitAction(this.hass, x, own) as any[]) this.dispatchEvent(new CustomEvent('hass-action', { detail: { config: { entity: y.action === 'toggle' ? y.entity ?? own : own, tap_action: y }, action: 'tap' }, bubbles: true, composed: true }));
   }
   /** what a tap does. Without anything to do there is no hand and no button */
@@ -212,8 +218,8 @@ export class CurioWelcome extends LitElement {
     const { b } = x; const armed = this._armed === x.key; const so = x.e ? this.hass!.states[x.e] : undefined; const col = b.color ? (b.color === 'accent' ? 'var(--a)' : cssColor(b.color)) : '';
     const show = armed ? 'both' : showOf(b, p.one?.look === 'icon' ? 'icon' : 'both'); const name = armed ? t('tb_again') : x.name;
     const inert = inertBtn(x);
-    return html`<button class="bt ${x.on ? 'on' : ''} ${armed ? 'armed' : ''} ${inert ? 'inert' : ''} ${this._menu.key === x.key ? 'open' : ''} ${show === 'icon' ? 'b-icon' : show === 'text' && name ? 'b-text' : ''}" style=${col ? `--bt:${col}` : nothing} ?disabled=${x.dead} title=${name || tipOf(this.hass, t, actOf(x, 'tap'))} aria-label=${name || tipOf(this.hass, t, actOf(x, 'tap')) || x.icon || t('we_b_buttons')} aria-pressed=${pressedOf(this.hass!, x) ?? nothing} aria-haspopup=${x.menu ? 'menu' : nothing} aria-expanded=${x.menu ? String(this._menu.key === x.key) : nothing} data-b=${x.key} @keydown=${(e: KeyboardEvent) => x.menu && this._menu.keys(e, x.key)}
-      ${interact({ on: (g) => this._press(x, g), double: !!b.double_tap_action, inert })}>${show === 'text' && name ? nothing : x.icon ? html`<ha-icon .icon=${x.icon}></ha-icon>` : so ? html`<ha-state-icon .hass=${this.hass} .stateObj=${so}></ha-state-icon>` : html`<ha-icon icon="mdi:gesture-tap-button"></ha-icon>`}${show === 'icon' || !name ? nothing : html`<span>${name}${(b.state ?? p.one?.state) && x.state && !armed ? html`<small>${x.state}</small>` : nothing}</span>`}${x.menu ? chev(this._look.theme) : nothing}</button>`;
+    return html`<button class="bt ${x.on ? 'on' : ''} ${armed ? 'armed' : ''} ${inert ? 'inert' : ''} ${this._menu.key === x.key ? 'open' : ''} ${show === 'icon' ? 'b-icon' : show === 'text' && name ? 'b-text' : ''}" style=${col ? `--bt:${col}` : nothing} ?disabled=${x.dead} title=${name || tipOf(this.hass, t, actOf(x, 'tap'))} aria-label=${name || tipOf(this.hass, t, actOf(x, 'tap')) || x.icon || t('we_b_buttons')} aria-pressed=${pressedOf(this.hass!, x) ?? nothing} aria-haspopup=${x.menu ? 'menu' : nothing} aria-expanded=${x.menu ? String(this._menu.key === x.key) : nothing} data-b=${x.key} data-leads=${ledBy(x.b)} @keydown=${(e: KeyboardEvent) => x.menu && this._menu.keys(e, x.key)}
+      ${interact({ on: (g) => this._press(x, g), double: !!actOf(x, 'double_tap'), inert })}>${show === 'text' && name ? nothing : x.icon ? html`<ha-icon .icon=${x.icon}></ha-icon>` : so ? html`<ha-state-icon .hass=${this.hass} .stateObj=${so}></ha-state-icon>` : html`<ha-icon icon="mdi:gesture-tap-button"></ha-icon>`}${show === 'icon' || !name ? nothing : html`<span>${name}${(b.state ?? p.one?.state) && x.state && !armed ? html`<small>${x.state}</small>` : nothing}</span>`}${x.menu ? chev(this._look.theme) : nothing}</button>`;
   }
 
   /* ---------------- drawing ---------------- */
@@ -245,7 +251,7 @@ export class CurioWelcome extends LitElement {
           <span class="ai">${h.icon ? html`<ha-icon .icon=${h.icon}></ha-icon>` : so ? html`<ha-state-icon .hass=${this.hass} .stateObj=${so}></ha-state-icon>` : html`<ha-icon icon="mdi:alert"></ha-icon>`}</span>
           <p class=${a.c} role=${a.role} tabindex=${a.tab} aria-expanded=${folds ? String(wide) : nothing} @click=${a.on} @keydown=${a.key}>${h.title}${h.sub && !(wide && look !== 'pill') ? html` <small>${h.sub}</small>` : nothing}</p>
           ${h.btns?.length ? html`<span class="ab">${h.btns.map((x) => { const armed = this._armed === x.key; const name = armed ? t('tb_again') : x.name; const show = armed ? 'both' : showOf(x.b, 'both'); const bo = x.e ? this.hass!.states[x.e] : undefined; const inert = inertBtn(x); const says = name || tipOf(this.hass, t, actOf(x, 'tap'));
-            return html`<button class="abt ${armed ? 'armed' : ''} ${x.on ? 'on' : ''} ${inert ? 'inert' : ''}" style=${x.b.color ? `--bt:${x.b.color === 'accent' ? 'var(--a)' : cssColor(x.b.color)}` : nothing} ?disabled=${x.dead} title=${says} aria-label=${says || x.icon || t('we_b_buttons')} aria-pressed=${pressedOf(this.hass!, x) ?? nothing} ${interact({ on: (g) => this._press(x, g, h.id), double: !!x.b.double_tap_action, inert })}>${show === 'text' && name ? nothing : x.icon ? html`<ha-icon .icon=${x.icon}></ha-icon>` : bo ? html`<ha-state-icon .hass=${this.hass} .stateObj=${bo}></ha-state-icon>` : name ? nothing : html`<ha-icon icon="mdi:gesture-tap-button"></ha-icon>`}${show === 'icon' || !name ? nothing : html`<span>${name}${x.b.state && x.state && !armed ? html`<small>${x.state}</small>` : nothing}</span>`}</button>`; })}</span>` : nothing}
+            return html`<button class="abt ${armed ? 'armed' : ''} ${x.on ? 'on' : ''} ${inert ? 'inert' : ''}" style=${x.b.color ? `--bt:${x.b.color === 'accent' ? 'var(--a)' : cssColor(x.b.color)}` : nothing} ?disabled=${x.dead} title=${says} aria-label=${says || x.icon || t('we_b_buttons')} data-leads=${ledBy(x.b)} aria-pressed=${pressedOf(this.hass!, x) ?? nothing} ${interact({ on: (g) => this._press(x, g, h.id), double: !!x.b.double_tap_action, inert })}>${show === 'text' && name ? nothing : x.icon ? html`<ha-icon .icon=${x.icon}></ha-icon>` : bo ? html`<ha-state-icon .hass=${this.hass} .stateObj=${bo}></ha-state-icon>` : name ? nothing : html`<ha-icon icon="mdi:gesture-tap-button"></ha-icon>`}${show === 'icon' || !name ? nothing : html`<span>${name}${x.b.state && x.state && !armed ? html`<small>${x.state}</small>` : nothing}</span>`}</button>`; })}</span>` : nothing}
           ${!all && n > 1 ? html`<button class="n" title=${t('wc_more')} aria-label=${t('wc_more')} @click=${() => { this._hits[at] = (now + 1) % n; this._redraw(); }}>${now + 1}/${n}</button>` : nothing}
           ${p.one?.dismiss === false || h.level === 'urgent' ? nothing : html`<button class="x" title=${t('wc_later')} aria-label=${t('wc_later')} @click=${() => { if (this.preview) return; hush(h.key); this._hits[at] = 0; this.requestUpdate(); }}><ha-icon icon="mdi:close"></ha-icon></button>`}${wide ? html`<div class="each">${h.many!.map((x) => { const e = this._tap(undefined, x.id); return html`<button @click=${e.on}>${x.name}</button>`; })}</div>` : nothing}</div>`; })}${all && n > MANY ? html`<div class="dt">+${n - MANY}</div>` : nothing}`;
     })}</div>`;
@@ -380,7 +386,6 @@ export class CurioWelcome extends LitElement {
     const sb = m.parts.find((p) => p.type === 'sun')?.one; const quiet = sb?.times === false; const ev = !T && sb?.pass ? this._ev : undefined; const evIn = ev && (small || (sb!.pass === 'greeting' && m.parts.some((p) => p.type === 'greeting')));
     this._sun = sb; const mo = !T && sb?.journey ? momentsOf(hass, clock.now()) : [];
     const marks = (sb?.dots === false ? [] : mo).filter((x) => x.k !== 'rising' && x.k !== 'setting').map((x) => { const h = minuteOf(new Date(x.at), hass) / 60; const inDay = h > m.rise && h < m.set; const u = orbit({ ...at, t: h }).u; return { u, c: MOMENT_COLOR[x.k], done: u < o.u, next: x === mo[0], on: inDay === m.up }; }).filter((x) => x.on);
-    const pic = scene(own ? { ...skin, arc: undefined } : skin, { ...at, marks, fx: T && T.stop >= 0 && sb?.events !== false && !this._calm() ? stops[T.stop].k : '', house: c.house !== false, trees: sb?.trees ?? c.house !== false, lamps: m.lamps, weather: m.weather, night, said: !evIn, ping: ev && !ev.out ? MOMENT_COLOR[ev.k] : undefined, from: quiet ? '' : hm(m.up ? m.rise : m.set), to: quiet ? '' : hm(m.up ? m.set : m.rise), next: ev && !evIn ? this._now(ev.k, t) : m.sun && !quiet && !T ? t(m.up ? 'wc_down' : 'wc_up').replace('{t}', left) : '' });
     // buttons on the ground lie along the bottom, whatever the order of the rest. The compact row has no ground
     const low = (p: Part) => p.type === 'buttons' && !small && p.one?.place !== 'text' && p.one?.place !== 'side';
     const up = m.parts.map((p, i) => [p, i] as const).filter(([p]) => !low(p)); const last = up.length ? up[up.length - 1][1] : -1; const first = up[0]?.[1];
@@ -392,18 +397,21 @@ export class CurioWelcome extends LitElement {
     for (const n of m.parts.flatMap((p) => p.notes ?? []).filter((n) => !twice(n.x))) (this._nz[there[n.at] ? n.at : 'text'] ??= []).push(n);
     const nog = !!this._nz.ground || !!this._az.ground;
     const grounded = nog || m.parts.some(low); const sunny = !small && theme !== 'instrument' && m.parts.some((p) => p.type === 'sun');
-    const wet = open && theme !== 'instrument' ? m.weather : 'clear';
-    const starry = open && c.stars !== false && theme !== 'instrument' ? night * (lt ? 0.5 : 1) * (m.weather === 'clear' ? 1 : m.weather === 'few' ? 0.6 : 0.35) : 0;
-    const heat = theme === 'thermal';
+    // Instrument has its weather in the window, also without a sky, and only where the window is
+    const air = SKIES[m.weather]; const inSun = !small && m.parts.some((p) => p.type === 'sun'); const seen = m.weather !== 'clear' && (theme === 'instrument' ? inSun : open);
+    const [rain, snow, splash, lit, belly] = (lt && skin.air.light) || skin.air.dark;
+    this._down = seen ? { cover: air.cover, lit, belly, kind: air.fall, lean: m.lean, rain, snow, splash, slow: c.sky_motion === 'slow' ? 2.5 : 1, still: this._calm() } : undefined;
+    // clouds, fog and rain stand in front of the sun and the house, and behind every word. With a sun in the card they lie right over its drawing
+    const front = seen ? html`<div class="front cv${air.cover} ${m.lean > 0 ? 'east' : ''} ${air.fast ? 'fast' : ''}" aria-hidden="true"><i class="dim"></i><i class="cd"></i>${air.bolt ? html`<i class="glow"></i>` : nothing}<i class="cd b"></i>${air.mist ? html`<i class="fg" style="--mi:${air.mist}"></i><i class="fg b" style="--mi:${air.mist}"></i>` : nothing}${air.fall || air.bolt ? html`<canvas class="fall"></canvas>` : nothing}${theme === 'instrument' ? html`<i class="ndl" style="rotate:${(o.u * 180 - 90).toFixed(1)}deg"></i>` : nothing}</div>` : nothing;
+    const drawn = scene(own ? { ...skin, arc: undefined } : skin, { ...at, marks, fx: T && T.stop >= 0 && sb?.events !== false && !this._calm() ? stops[T.stop].k : '', house: c.house !== false, trees: sb?.trees ?? c.house !== false, lamps: m.lamps, weather: seen ? m.weather : 'clear', night, said: !evIn, ping: ev && !ev.out ? MOMENT_COLOR[ev.k] : undefined, from: quiet ? '' : hm(m.up ? m.rise : m.set), to: quiet ? '' : hm(m.up ? m.set : m.rise), next: ev && !evIn ? this._now(ev.k, t) : m.sun && !quiet && !T ? t(m.up ? 'wc_down' : 'wc_up').replace('{t}', left) : '' });
+    const pic = html`${drawn}${inSun ? front : nothing}`; const alone = inSun ? nothing : front;
+    const starry = open && c.stars !== false && theme !== 'instrument' ? night * (lt ? 0.5 : 1) * STARRY[air.cover] : 0;
     const vars: Record<string, string> = {
       '--s0': sky[0], '--s1': sky[1], '--s2': sky[2], '--hill': g[0], '--grd': g[1], '--wall': g[2], '--roof': g[3],
-      '--au': String(open ? (0.16 + 0.84 * night) * (lt ? 0.55 : 1) : 0), '--dl': `-${this._born}s`, '--cloud': lt ? '#ffffffb0' : '#ffffff1c',
+      '--au': String(open ? (0.16 + 0.84 * night) * (lt ? 0.55 : 1) : 0), '--dl': `-${this._born}s`,
       '--sx': `${10 + 80 * o.u}%`, '--sy': `${100 - 80 * Math.sin(Math.PI * o.u)}%`,
     };
     if (theme === 'aurora' && open) vars['--rays'] = veil();
-    if (wet === 'rain' || wet === 'pour') vars['--rain'] = RAIN(heat ? '#b28cff' : lt ? '#4a6a94' : '#d4e4ff');
-    if (wet === 'snow') vars['--snow'] = SNOW(lt ? '#8fa6c8' : '#ffffff');
-    if (lt) vars['--wo'] = '.3';
     if (op < 100) vars['--op'] = String(op / 100);
     if (own) vars['--a'] = own;
     if (c.sky_motion === 'slow') vars['--mv'] = '2.5';
@@ -433,11 +441,9 @@ export class CurioWelcome extends LitElement {
     const row = up.map(([p]) => (TEXT.has(p.type) ? 'text' : p.type)).filter((x, i, l) => l.indexOf(x) === i).join();
     const centred = c.text_align !== 'center' || small || c.stacked ? '' : row === 'clock,text,sun' || row === 'clock,text' || row === 'text,sun' ? 'mid3' : row === 'sun,text,clock' || row === 'text,clock' || row === 'sun,text' ? 'mid3 rev' : '';
     const cb = m.parts.find((p) => p.type === 'clock')?.one; const big = !!cb && (cb.size === 'l' || cb.size === 'xl' || !!cb.seconds || h12);
-    const cls = ['vk', theme, centred && big ? `${centred} bigc` : centred, lt ? 'lt' : '', small ? 'small' : '', much ? `much ${up[0]?.[0].type === 'clock' ? '' : 'tf'}` : '', open ? '' : 'nosky', none ? 'none' : op < 100 ? `op ${op < 85 ? 'thin' : ''}` : '', grounded ? 'grb' : '', nog && sunny && first !== undefined && m.parts[first].type !== 'sun' ? 'gl' : '', grounded && sunny ? (m.parts[first]?.type === 'sun' && last !== first ? 'sunny flip' : last >= 0 && m.parts[last].type === 'sun' ? 'sunny' : 'sunny mid') : '', c.hide_border ? 'no-border' : '', c.hide_shadow ? 'no-shadow' : '', own ? 'acc' : '', c.sky_motion === 'none' ? 'still' : '', c.density === 'compact' || c.density === 'airy' ? `d-${c.density}` : '', c.text_align === 'center' || c.text_align === 'right' ? `ta-${c.text_align}` : '', c.scheme === 'dark' || c.scheme === 'light' ? 'own' : '', hass.themes?.darkMode === false ? 'halt' : '', lessMotion() ? 'wrap' : ''].filter(Boolean).join(' ');
-    const air = (fx: unknown = nothing) => html`<div class="sky">${open ? html`<div class="air"></div>
-        ${starry > 0.03 ? html`<svg class="stars" width="100%" height="100%" style="opacity:${starry.toFixed(2)}"></svg>` : nothing}
-        ${wet !== 'clear' ? html`<svg class="cl" width="100%" preserveAspectRatio="xMidYMin slice" viewBox="0 0 600 150" style="height:150px"><g class="cloud"><path transform="translate(130 -26)" d="M330 62c-20 0-22-20-4-22 2-18 28-22 36-8 14-10 32 0 30 14 16 0 16 16 2 16z"/>${wet === 'few' ? nothing : CLOUDS}</g></svg>` : nothing}
-        ${wet === 'rain' || wet === 'pour' ? html`<div class="wxx"><div class="wet rain"></div>${wet === 'pour' ? html`<div class="wet rain" style="background-position:50px 34px;animation-duration:.7s"></div>` : nothing}</div>` : wet === 'snow' ? html`<div class="wxx"><div class="wet snow"></div></div>` : nothing}` : nothing}
+    const cls = ['vk', theme, centred && big ? `${centred} bigc` : centred, lt ? 'lt' : '', small ? 'small' : '', much ? `much ${up[0]?.[0].type === 'clock' ? '' : 'tf'}` : '', open ? '' : 'nosky', none ? 'none' : op < 100 ? `op ${op < 85 ? 'thin' : ''}` : '', grounded ? 'grb' : '', seen ? 'falls' : '', nog && sunny && first !== undefined && m.parts[first].type !== 'sun' ? 'gl' : '', grounded && sunny ? (m.parts[first]?.type === 'sun' && last !== first ? 'sunny flip' : last >= 0 && m.parts[last].type === 'sun' ? 'sunny' : 'sunny mid') : '', c.hide_border ? 'no-border' : '', c.hide_shadow ? 'no-shadow' : '', own ? 'acc' : '', c.sky_motion === 'none' ? 'still' : '', c.density === 'compact' || c.density === 'airy' ? `d-${c.density}` : '', c.text_align === 'center' || c.text_align === 'right' ? `ta-${c.text_align}` : '', c.scheme === 'dark' || c.scheme === 'light' ? 'own' : '', hass.themes?.darkMode === false ? 'halt' : '', lessMotion() ? 'wrap' : ''].filter(Boolean).join(' ');
+    const back = (fx: unknown = nothing) => html`<div class="sky">${open ? html`<div class="air"></div>
+        ${starry > 0.03 ? html`<svg class="stars" width="100%" height="100%" style="opacity:${starry.toFixed(2)}"></svg>` : nothing}` : nothing}
         <div class="skin">${theme === 'aurora' && open ? html`<div><i></i></div><div><i></i></div>` : nothing}</div>${fx}</div>`;
     if (T && stops.length) {
       const st = T.stop >= 0 ? stops[T.stop] : undefined; const c0 = MOMENT_COLOR[stops[Math.max(0, st ? T.stop : T.last)].k];
@@ -449,28 +455,28 @@ export class CurioWelcome extends LitElement {
       // every moment's words lie unseen behind the ones that are told, so the card has room for the longest from the start and keeps one height all the way
       const tale = html`<div class="says">${stops.map((x) => html`<p class="gh" aria-hidden="true">${words(x)}</p>`)}${keyed(T.stop, html`<p>${st ? words(st) : html`&nbsp;`}</p>`)}</div>`;
       if (small) return html`<div class="${cls} jr" style=${styleMap({ ...vars, '--trh': `${T.h}px`, '--c': c0 })} @keydown=${(e: KeyboardEvent) => { if (e.key === 'Escape') this._home(); if (e.key === 'ArrowRight') this._to(Math.min(stops.length - 1, T.last + 1)); if (e.key === 'ArrowLeft') this._to(Math.max(0, T.last - 1)); }}>
-        ${air(st && sb?.events !== false ? keyed(st.k, FX(st.k)) : nothing)}
+        ${back(st && sb?.events !== false ? keyed(st.k, FX(st.k)) : nothing)}
         <div class="bd"><div class="clk"><div class="tm ns"><b>${timeText(minuteOf(new Date(T.t), hass), m.h12)}</b></div></div>
           <div class="txt story mini" aria-live="polite"><div class="whn">${st ? t(`mo_${st.k}`) : html`&nbsp;`}</div>${tale}</div>
-          <button class="x" title=${t('mo_home')} aria-label=${t('mo_home')} @click=${() => this._home()}><ha-icon icon="mdi:close"></ha-icon></button></div>
+          <button class="x" title=${t('mo_home')} aria-label=${t('mo_home')} @click=${() => this._home()}><ha-icon icon="mdi:close"></ha-icon></button></div>${alone}
         <div class="scrub sb" style="--ln:${stops.map((x) => MOMENT_COLOR[x.k]).join(',')};--at:${(this._pos() * 100).toFixed(2)}%" @pointerdown=${this._drag} @pointermove=${this._drag} @pointerup=${this._drag} @pointercancel=${this._drag}><div class="ln">${stops.map((x, i) => html`<s class=${T.stop === i ? 'on' : ''} style="left:${((i + 0.5) / stops.length) * 100}%;--c:${MOMENT_COLOR[x.k]}"></s>`)}<u></u></div></div></div>`;
       return html`<div class="${cls.replace(/grb|sunny|flip|mid|small/g, '')} trv grb ${theme === 'instrument' ? '' : 'sunny'}" style=${styleMap({ ...vars, '--trh': `${T.h}px`, '--c': c0 })} @keydown=${(e: KeyboardEvent) => { if (e.key === 'Escape') this._home(); if (e.key === 'ArrowRight') this._to(Math.min(stops.length - 1, T.last + 1)); if (e.key === 'ArrowLeft') this._to(Math.max(0, T.last - 1)); }}>
-        ${air(st && sb?.events !== false ? keyed(st.k, FX(st.k)) : nothing)}
+        ${back(st && sb?.events !== false ? keyed(st.k, FX(st.k)) : nothing)}
         <svg width="0" height="0" style="position:absolute" aria-hidden="true">${defs(sky)}</svg>
         <div class="bd"><div class="txt story" style="order:0" aria-live="polite"><button class="x" title=${t('mo_home')} aria-label=${t('mo_home')} @click=${() => this._home()}><ha-icon icon="mdi:close"></ha-icon></button>
           <div class="whn"><b>${timeText(minuteOf(new Date(T.t), hass), m.h12)}</b>${st ? t(`mo_${st.k}`) : ''}</div>
           ${tale}</div>
           <div class="sun last" style="order:1">${pic}</div>
           <div class="gr scrub" style="order:9;--n:${stops.length};--ln:${stops.map((x) => MOMENT_COLOR[x.k]).join(',')};--at:${(this._pos() * 100).toFixed(2)}%" @pointerdown=${this._drag} @pointermove=${this._drag} @pointerup=${this._drag} @pointercancel=${this._drag}><div class="ln"><u></u></div>
-            ${stops.map((x, i) => html`<button class="stop ${T.stop === i ? 'on' : ''}" aria-label="${t(`mo_${x.k}`)} ${timeText(minuteOf(new Date(x.at), hass), m.h12)}" @click=${(e: MouseEvent) => { if (!e.detail) this._to(i); }}><time>${timeText(minuteOf(new Date(x.at), hass), m.h12)}</time><span>${t(`mo_${x.k}`)}</span></button>`)}</div></div></div>`;
+            ${stops.map((x, i) => html`<button class="stop ${T.stop === i ? 'on' : ''}" aria-label="${t(`mo_${x.k}`)} ${timeText(minuteOf(new Date(x.at), hass), m.h12)}" @click=${(e: MouseEvent) => { if (!e.detail) this._to(i); }}><time>${timeText(minuteOf(new Date(x.at), hass), m.h12)}</time><span>${t(`mo_${x.k}`)}</span></button>`)}</div></div>${alone}</div>`;
     }
     // the whole sky starts the journey, and everything that has a press of its own keeps it
     const sail = mo.length ? (e: Event) => { if (!(e.target as Element).closest('.go, button, .al, .bts')) this._go(mo); } : undefined;
     return html`<div class=${cls} style=${styleMap(vars)} @click=${sail}>
-      ${air(ev ? html`<div class="soft ${ev.out ? 'out' : ''}" style="--c:${MOMENT_COLOR[ev.k]}"></div>${evIn && !ev.out && !small ? keyed(ev.k, FX(ev.k)) : nothing}` : nothing)}
+      ${back(ev ? html`<div class="soft ${ev.out ? 'out' : ''}" style="--c:${MOMENT_COLOR[ev.k]}"></div>${evIn && !ev.out && !small ? keyed(ev.k, FX(ev.k)) : nothing}` : nothing)}
       <svg width="0" height="0" style="position:absolute" aria-hidden="true">${defs(sky)}</svg>
       ${this._als('top', t)}
-      <div class="bd">${m.parts.length || this._az.top || nog ? nothing : html`<div class="sen">${t(m.blank ? 'wc_nothing' : 'wc_quiet')}</div>`}${rest.filter(([p]) => !(nog && low(p))).map(([p, i]) => box(p, i))}${mid.length ? html`<div class="txt ${mid.length > 1 && mid.some(([p]) => p.type === 'buttons' && p.one?.place === 'side') ? 'has-b' : ''}" style="--to:${mid[0][1]};--rows:${mid.length}">${much ? html`<div class="hd">${top.filter(([p]) => p.type === 'greeting').map(([p, i]) => box(p, i))}<div class="l2">${top.filter(([p]) => p.type !== 'greeting').map(([p, i]) => box(p, i))}</div></div>` : nothing}${mid.filter((x) => !much || !top.includes(x)).map(([p, i]) => html`${p.type === 'sentence' && !p.lines!.length ? nothing : box(p, i)}${p.type === 'sentence' && p === tell ? this._zone('text', i) : nothing}`)}</div>` : nothing}${nog ? html`<div class="gr gn" style="order:99">${this._zone('ground')}${this._als('ground', t)}${rest.filter(([p]) => low(p)).map(([p, i]) => box(p, i))}</div>` : nothing}</div>
+      <div class="bd">${m.parts.length || this._az.top || nog ? nothing : html`<div class="sen">${t(m.blank ? 'wc_nothing' : 'wc_quiet')}</div>`}${rest.filter(([p]) => !(nog && low(p))).map(([p, i]) => box(p, i))}${mid.length ? html`<div class="txt ${mid.length > 1 && mid.some(([p]) => p.type === 'buttons' && p.one?.place === 'side') ? 'has-b' : ''}" style="--to:${mid[0][1]};--rows:${mid.length}">${much ? html`<div class="hd">${top.filter(([p]) => p.type === 'greeting').map(([p, i]) => box(p, i))}<div class="l2">${top.filter(([p]) => p.type !== 'greeting').map(([p, i]) => box(p, i))}</div></div>` : nothing}${mid.filter((x) => !much || !top.includes(x)).map(([p, i]) => html`${p.type === 'sentence' && !p.lines!.length ? nothing : box(p, i)}${p.type === 'sentence' && p === tell ? this._zone('text', i) : nothing}`)}</div>` : nothing}${nog ? html`<div class="gr gn" style="order:99">${this._zone('ground')}${this._als('ground', t)}${rest.filter(([p]) => low(p)).map(([p, i]) => box(p, i))}</div>` : nothing}</div>${alone}
       ${small && m.parts.some((p) => p.type === 'sun') ? html`<div class="bar ${mo.length ? 'rich' : ''}" role=${mo.length ? 'button' : nothing} tabindex=${mo.length ? '0' : nothing} aria-label=${mo.length ? t('mo_go') : nothing} @keydown=${mo.length ? (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this._go(mo); } } : undefined}>${marks.map((x) => html`<s class="${x.done ? 'done' : ''} ${x.next ? 'nx' : ''}" style="left:${(2 + x.u * 96).toFixed(1)}%;--c:${x.c}"></s>`)}${ev && !ev.out ? html`<em style="left:${(2 + o.u * 96).toFixed(1)}%;--c:${MOMENT_COLOR[ev.k]}"></em>` : nothing}<i style="width:${(o.u * 100).toFixed(1)}%"></i><u class=${m.up ? '' : 'mo'} style="left:${(2 + o.u * 96).toFixed(1)}%"></u></div>` : nothing}
     </div>`;
   }
@@ -590,6 +596,31 @@ export class CurioWelcome extends LitElement {
     const go = Math.floor(spot === 'middle' || open ? Math.min(half, room) : room);
     if (go > 0) move(right ? go : -go);
   }
+  private _rain = new Fall();
+  private _down?: Pick<Fallen, 'kind' | 'lean' | 'rain' | 'snow' | 'splash' | 'slow' | 'still'> & { cover: 0 | 1 | 2 | 3; lit: string; belly: string };
+  /** the weather covers the whole card, or Instrument's window, and what falls lands on the horizon and the roofs, wherever they stand right now */
+  private _pour(vk: HTMLElement, b: DOMRect) {
+    const box = vk.querySelector<HTMLElement>('.front'); const d = this._down; if (!box || !d) return this._rain.set(null);
+    const { cover, lit, belly, ...fall } = d; const look = `${cover}|${lit}|${belly}`;
+    if (box.dataset.k !== look) { box.dataset.k = look; for (const [k, v] of Object.entries({ '--c1': mistOf(cover, lit, belly, 5), '--c2': mistOf(cover, lit, belly, 23), '--fg': mistOf(0, lit, lit, 9), '--be': belly })) box.style.setProperty(k, v); }
+    const cv = box.querySelector('canvas'); const glow = box.querySelector<HTMLElement>('.glow') ?? undefined;
+    // the box is placed inside its parent's frame, and everything in it is counted from the card's
+    const up = box.parentElement!, o = rect(up); const cx = b.x + vk.clientLeft, cy = b.y + vk.clientTop; const W = vk.clientWidth, H = vk.clientHeight;
+    const put = (x: number, y: number, w: number, h: number, floor?: number) => { for (const [k, v] of Object.entries({ left: x + cx - o.x - up.clientLeft, top: y + cy - o.y - up.clientTop, width: w, height: h, '--fl': floor ?? h })) box.style.setProperty(k, `${v.toFixed(1)}px`); return { ...fall, glow, w, h, floor }; };
+    const view = vk.querySelector<SVGElement>('.sun .view'); const v = view && rect(view); const house = this.config!.house !== false, trees = this._sun?.trees ?? house;
+    if (!v?.height) return this._rain.set(cv, { ...put(0, 0, W, H), ground: 0, roof: () => undefined, words: [], size: 1 });
+    const left = v.x - cx, top = v.y - cy;
+    if (this._inst) {
+      // the window's own drawing: its middle is 200, its lower edge 146, and the house stands 2 to the left and 30 further down
+      const k = v.width / 316; const at = 74;
+      return this._rain.set(cv, { ...put(left + (at - 42) * k, top + 20 * k, 252 * k, 126 * k, 122 * k), ground: 3 * k, words: [], size: 0.62, roof: (x) => { const y = topAt(x / k + at + 2, house, trees); return y === undefined ? undefined : (y + 10) * k; } });
+    }
+    const k = v.height / 148; const floor = top + 121 * k;
+    // on a wide card the ground goes on below the picture, down to the card's edge
+    const deep = W >= 620 && !this.hasAttribute('stacked') && !!view!.closest('.last');
+    const words = Array.from(view!.querySelectorAll('text')).filter((x) => x.textContent).map((x) => { const q = rect(x); return { left: q.left - cx, right: q.right - cx, top: q.top - cy }; });
+    this._rain.set(cv, { ...put(0, 0, W, H, floor), ground: Math.max(0, Math.min(H, top + (deep ? 168 : 148) * k) - floor - 4), words, size: 1, roof: (x) => { const y = topAt((x - left) / k, house, trees); return y === undefined ? undefined : top + y * k; } });
+  }
   /** the light comes from where the sun is drawn, and no star lies on a word */
   private _place() { measuring(this, () => this._stand()); }
   private _stand() {
@@ -604,6 +635,7 @@ export class CurioWelcome extends LitElement {
       const a = rect(orb);
       vk.style.setProperty('--sx', `${(a.x + a.width / 2 - b.x).toFixed(0)}px`); vk.style.setProperty('--sy', `${(a.y + a.height / 2 - b.y).toFixed(0)}px`);
     }
+    this._pour(vk, b);
     const sv = vk.querySelector('.stars');
     if (!sv) return;
     const no: DOMRect[] = []; const r = document.createRange();
@@ -627,6 +659,5 @@ const FX = (k: string) => k === 'midnight' ? html`<div class="fx"><i class="met"
   : k === 'rising' ? html`<div class="fx"><div class="wash"></div>${[[44, 0, 17], [40, 0.35, 14], [49, 0.5, 13], [36, 0.8, 12], [53, 1, 12], [47, 1.35, 10]].map(([y, d, w]) => html`<div class="fly" style="--y:${y}%;--d:${d}s;--w:${w}px"><svg viewBox="0 0 24 10"><path style="animation-delay:${-d}s" d="M1 3Q7 0 12 8Q17 0 23 3"/></svg></div>`)}</div>`
   : k === 'dawn' ? html`<div class="fx"><i class="mist" style="--y:92px;--d:0s"></i><i class="mist" style="--y:118px;--d:-3s"></i></div>`
   : k === 'setting' ? html`<div class="fx"><div class="wash"></div></div>` : nothing;
-const CLOUDS = svg`<path class="c2" d="M380 56c-14 0-16-14-3-16 2-13 20-16 26-6 10-7 23 0 22 10 11 0 11 12 1 12z"/>`;
 
 if (!customElements.get('curio-welcome')) customElements.define('curio-welcome', CurioWelcome);

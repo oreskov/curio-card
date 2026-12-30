@@ -8,9 +8,9 @@ import { longest, ranOf, type Ran } from './runs';
 /** what is said in one situation. Without when it is said whenever nothing above it fits */
 export interface Tell { when?: Rule[]; text: string; /** in this situation nothing is said, and nothing below is asked */ quiet?: boolean }
 
-const rule = (operator: string, value: string | number, more = {}): Rule[] => [{ conditions: [{ field: 'state', operator, value, ...more }] }];
+export const rule = (operator: string, value: string | number, more = {}): Rule[] => [{ conditions: [{ field: 'state', operator, value, ...more }] }];
 const RUNS = 'on, run, running, wash, washing, rinsing, spinning, drying, in_use, cleaning';
-const DONE = 'end, finish, finished, complete, completed, done, ready, program_ended';
+export const DONE = 'end, finish, finished, complete, completed, done, ready, program_ended';
 const machine: (Rule[] | undefined)[] = [rule('in', RUNS), rule('in', DONE, { for: '02:00:00' }), rule('in', DONE)];
 /** the words are st_<name>_1, 2 ... in the languages. The first situation that fits is told */
 export const STORIES: Record<string, (Rule[] | undefined)[]> = {
@@ -23,7 +23,7 @@ export const STORIES: Record<string, (Rule[] | undefined)[]> = {
 };
 /** a plug that measures watts knows nothing of programs. The machine runs above a few watts, and is done when it has been still for a while.
     A short break in the program is not the end, and after two hours nobody needs to hear it */
-const power = (so?: HassEntity) => { const u = String(so?.attributes.unit_of_measurement ?? ''); return u === 'W' ? 1 : u === 'kW' ? 0.001 : 0; };
+export const power = (so?: HassEntity) => { const u = String(so?.attributes.unit_of_measurement ?? ''); return u === 'W' ? 1 : u === 'kW' ? 0.001 : 0; };
 const POWER = new Set(['washer', 'dishes', 'car']);
 function powerTells(k: string, t: Translator, w: number): Tell[] {
   if (k === 'car') return [{ when: rule('gt', 100 * w), text: t('st_car_w') }];

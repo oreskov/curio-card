@@ -18,7 +18,7 @@ const beatAt = (h: number, x: number, k: number) => beat(h, k, true).replace(/ca
     press nothing moves about. All of it is measured at once, and only when something in the line or its width has changed */
 export function fitButtons(s: HTMLElement, c: SeparatorConfig, armed: boolean) {
   const rows = [...s.querySelectorAll<HTMLElement>('.bs')];
-  s.classList.remove('ico', 'stack', 'wrap', 'tight');
+  s.classList.remove('ico', 'stack', 'over', 'wrap', 'tight');
   const dots = s.querySelector<HTMLElement>('.bt.more'); const was = armed ? (s.dataset.gone ?? '').split(' ') : [];
   s.querySelectorAll<HTMLElement>('.bt').forEach((e) => e.classList.toggle('nfx', was.includes(e.dataset.b!))); if (dots) dots.hidden = !s.querySelector('.nfx');
   if (armed && s.dataset.fit) s.classList.add(...s.dataset.fit.split(' '));
@@ -31,16 +31,18 @@ export function fitButtons(s: HTMLElement, c: SeparatorConfig, armed: boolean) {
   const W = s.clientWidth; const meter = has('meter'); const len = Math.max(20, Math.min(100, Number(c.length) || 100)) / 100;
   // the title's own width, also when it is cut short right now
   const tt = s.querySelector<HTMLElement>('.tt'); let tw = 0;
-  if (tt) { const ic = tt.querySelector<HTMLElement>('ha-icon'); tw = Math.max(0, ...[...tt.querySelectorAll('.mq')].map((x) => rect(x).width)) + (ic ? ic.offsetWidth + 10 : 0) + 18; }
+  if (tt) { const ic = tt.querySelector<HTMLElement>('ha-icon, ha-state-icon'); tw = Math.max(0, ...[...tt.querySelectorAll('.mq')].map((x) => rect(x).width)) + (ic ? ic.offsetWidth + 10 : 0) + 18; }
   const vw = meter ? [...(s.querySelector('.vals')?.children ?? [])].reduce((a, k) => a + (k as HTMLElement).offsetWidth + 14, 0) : 0;
   const side = tw + vw > 0; const mid = !meter && has('heading') && has('center');
   const own = meter ? W : (has('two') ? W / 2 : W) * len - 2 * SIDE;
   const beside = meter ? W - tw - vw - 24 : (mid ? (W - tw - 24) / 2 : W - tw - 12) * len - 2 * SIDE;
   if (!armed) {
     const add = (...k: string[]) => s.classList.add(...k);
-    if (need() > (side ? beside : own)) {
+    // the title on a row of its own, because it is wanted that way or because there is no room beside it
+    const over = side && !!c.two_lines; if (over) add('stack', 'over');
+    if (need() > (side && !over ? beside : own)) {
       add('ico');
-      if (side && need() > beside) { add('stack'); s.classList.remove('ico'); if (need() > own) add('ico'); }
+      if (side && !over && need() > beside) { add('stack'); s.classList.remove('ico'); if (need() > own) add('ico'); }
       if (need() > own && dots) {
         // the last one on the longest row goes first. One with a menu of its own stays out, since a menu holds no other
         dots.hidden = false; const len = (bs: HTMLElement) => kidsOf(bs).reduce((a, k) => a + k.offsetWidth, 0);
@@ -49,7 +51,7 @@ export function fitButtons(s: HTMLElement, c: SeparatorConfig, armed: boolean) {
       } else if (need() > own) add('wrap');
     }
     s.dataset.gone = [...s.querySelectorAll<HTMLElement>('.nfx')].map((e) => e.dataset.b).join(' ');
-    s.dataset.fit = ['ico', 'stack', 'wrap'].filter(has).join(' ');
+    s.dataset.fit = ['ico', 'stack', 'over', 'wrap'].filter(has).join(' ');
   } else if (!has('wrap') && need() > (side && !has('stack') ? beside : own)) s.classList.add('tight');
   if (!meter) for (const bs of rows) cut(s, bs.parentElement!.querySelector<HTMLElement>('.w')!, kidsOf(bs));
 }
@@ -118,7 +120,7 @@ export const btnCss = css`
   .stack.heading.right .tt { align-self: flex-end; order: -1; } .stack.heading.center .tt { align-self: center; } .stack.heading.center .L.l { display: none; }
   .stack.meter.center .bs { justify-content: center; } .stack.meter.right .bs { justify-content: flex-end; }
   .stack.two.heading .row { flex-flow: row wrap; gap: 8px 0; } .stack.two.heading .tt { flex: 1 0 100%; order: -1; justify-content: center; } .stack.two.heading .L.L { display: flex; flex: 1 1 40%; min-width: 0; }
-  .stack.meter .bs { order: 5; flex: 1 0 100%; margin-bottom: 4px; }
+  .stack.meter .bs, .hb.over.meter .bs.lanes { order: 5; flex: 1 0 100%; margin-bottom: 4px; }
 
   .bt { --q: var(--bt, var(--a)); position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex: none; height: 32px; padding: 0 13px 0 10px; border-radius: 99px; border: 1px solid color-mix(in srgb, var(--t) 16%, transparent);
     background: color-mix(in srgb, var(--t) 7%, transparent); color: var(--t); font: 500 13.5px/1 var(--f); white-space: nowrap; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: background-color .25s, border-color .25s, box-shadow .25s, transform .12s; }

@@ -84,7 +84,7 @@ export class NarrowLanes {
       if (e.dataset.o !== undefined) { const [was, ours] = e.dataset.o.split('|'); if (e.style.order === ours) e.style.order = was; delete e.dataset.o; }
     });
     const head = card.querySelector<HTMLElement>(':scope > .head.hb');
-    if (head) { head.classList.remove('tight', 'fits', 'two'); head.querySelectorAll<HTMLElement>('.tb').forEach((e) => { e.classList.remove('nfx', 'mute'); if (e.matches('.more')) e.hidden = true; }); }
+    if (head) { head.classList.remove('tight', 'fits', 'two', 'slim'); head.querySelectorAll<HTMLElement>('.tb').forEach((e) => { e.classList.remove('nfx', 'mute'); if (e.matches('.more')) e.hidden = true; }); }
     this._gone.clear();
   }
   /** a title line that takes more than one line today: the buttons lose their names, and then the last of them go in the menu */
@@ -115,6 +115,8 @@ export class NarrowLanes {
       if (need() > head.clientWidth && text?.textContent) { out.splice(0).forEach((e) => e.classList.remove('nfx')); dots.hidden = true; this._gone.delete(dots.dataset.b!); head.classList.add('two'); this._calm.two = true; fill(); }
       this._calm.out = new Set(out.map((e) => e.dataset.tb));
     }
+    // the summary and the menu alone are too wide: a summary that follows the title is as small as it gets
+    if (need() > head.clientWidth) head.classList.add('slim');
     head.classList.add('fits'); if (glide && tt && text && long(text) > wide(tt) + 0.5) head.classList.add('tscr');
   }
   /** the button lines of the tiles. fit: buttons_fit; keep: the names are always to be there */
@@ -186,7 +188,7 @@ export const narrowCss = css`
   .ob.more { padding: 0; width: calc(34px * var(--cc-s)); } .ob.more[hidden], .nfx.nfx { display: none !important; } .ob.more svg { width: 20px; height: 20px; fill: var(--cc-text); }
   .ob.more.hint::after { content: ''; position: absolute; top: 5px; right: calc(50% - 13px); width: 6px; height: 6px; border-radius: 50%; background: var(--cc-acc); }
   .more.on.on { border-color: var(--cc-acc); }
-  .tb.more[hidden] { display: none; } .head .hside:not(:has(> :not(.more[hidden]))) { display: none; } .tb.more { padding: 0; } .tb.more svg { width: 17px; height: 17px; fill: currentColor; } .head.tight { flex-wrap: nowrap; } .head.tight .hside { flex: none; } .head.tight .pill { flex: none; } .head.tight::before { flex: none; } .head.tight .title { flex: none; max-width: 45%; white-space: nowrap; } .head.tight.fits .title { flex: 0 1 auto; min-width: 0; max-width: none; } .head.tight:not(.tscr) .title .mq { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; } .head.tight.two { flex-wrap: wrap; row-gap: 8px; } .head.tight.two .sp { display: none; } .head.tight.fits.two .title { flex: 1 1 55%; } .head.tight.two .hside { flex: 0 0 auto; } .head.tight .tb:is(:not(.armed, .s-text), .mute) { padding: 0; } .head.tight .tb:is(:not(.armed, .s-text), .mute) > span { display: none; }
+  .tb.more[hidden] { display: none; } .head .hside:not(:has(> :not(.more[hidden]))) { display: none; } .tb.more { padding: 0; } .tb.more svg { width: 17px; height: 17px; fill: currentColor; } .head.tight { flex-wrap: nowrap; } .head.tight .hside { flex: none; } .head.tight .pill { flex: none; } .head.tight::before { flex: none; } .head.tight .title { flex: none; max-width: 45%; white-space: nowrap; } .head.tight.fits .title { flex: 0 1 auto; min-width: 0; max-width: none; } .head.tight:not(.tscr) .title .mq { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; padding-block: 0.2em; margin-block: -0.2em; } .head.tight.two { flex-wrap: wrap; row-gap: 8px; } .head.tight.two .sp { display: none; } .head.tight.fits.two .title { flex: 1 1 55%; } .head.tight.two .hside { flex: 0 0 auto; } .head.tight .tb:is(:not(.armed, .s-text), .mute) { padding: 0; } .head.tight .tb:is(:not(.armed, .s-text), .mute) > span { display: none; }
   /* a size that glides would be measured halfway */
   .bline .mb { transition-property: color, background-color, transform; }
   .cbar.segs.nf { row-gap: calc(5px * var(--cc-s)); justify-content: center; } .cbar.segs.nf > .seg.seg.seg { display: contents; }
