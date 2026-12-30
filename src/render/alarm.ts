@@ -4,7 +4,7 @@ import { html, nothing, svg } from 'lit';
 import { styleMap } from 'lit/directives/style-map.js';
 import type { Item } from '../types';
 import type { RenderCtx } from './item';
-import { hasCtl, lookOf } from './item';
+import { hasCtl, lookOf, offNow } from './item';
 import { I } from './icons';
 
 const s = (b: unknown) => svg`<svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${b}</svg>`;
@@ -53,7 +53,7 @@ const modeIcon = (ctx: RenderCtx, it: Item, id: ModeId | 'disarm') => {
 };
 export function modesFor(ctx: RenderCtx, it: Item) {
   const f = Number(it.so?.attributes.supported_features ?? 0);
-  return MODES.filter((m) => f & m.f && hasCtl(ctx, it, `alarm_${m.id}` as any) && !modeLook(ctx, it, m.id)?.hidden);
+  return MODES.filter((m) => f & m.f && hasCtl(ctx, it, `alarm_${m.id}` as any) && !offNow(ctx, it, modeLook(ctx, it, m.id)));
 }
 /** the line says more than the state itself: a phase that is running, or why arming failed */
 export const alarmNews = (ctx: RenderCtx, it: Item) => !['off', 'armed'].includes(phase(it)) || (phase(it) === 'off' && ctx.al.failed(it) && openNames(ctx, it).length > 0);

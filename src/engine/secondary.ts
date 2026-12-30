@@ -1,15 +1,16 @@
 /* secondary_info: what the line under the name shows, chosen by the user, in the order they chose */
 import type { HassEntity, HomeAssistant } from '../types';
-import { fmtNum, fmtRaw, relTime, stateText } from './model';
+import { translator } from '../i18n';
+import { fmtNum, fmtRaw, litHue, relTime, stateText } from './model';
 import { isVideo, videoText } from './video';
 import { areaName, toNum } from './filter';
 
-export const SECONDARY = ['state', 'area', 'brightness', 'kelvin', 'cover_position', 'cover_tilt', 'fan_speed', 'climate_temps', 'climate_action', 'vacuum_fan', 'battery',
+export const SECONDARY = ['state', 'area', 'brightness', 'kelvin', 'color', 'cover_position', 'cover_tilt', 'fan_speed', 'climate_temps', 'climate_action', 'vacuum_fan', 'battery',
   'media_title', 'media_volume', 'dev_status', 'entity', 'dev_signal', 'dev_power', 'dev_energy', 'dev_temperature', 'dev_humidity', 'last_changed', 'attribute'] as const;
 
 /** which kinds of entity a choice is for, so the editor lists only what the card has */
 export const SECONDARY_FOR: Record<string, string[] | undefined> = {
-  brightness: ['light'], kelvin: ['light'], cover_position: ['cover'], cover_tilt: ['cover'], fan_speed: ['fan'],
+  brightness: ['light'], kelvin: ['light'], color: ['light'], cover_position: ['cover'], cover_tilt: ['cover'], fan_speed: ['fan'],
   climate_temps: ['climate'], climate_action: ['climate'], vacuum_fan: ['vacuum'], media_title: ['media'], media_volume: ['media'],
 };
 
@@ -61,6 +62,7 @@ function piece(hass: HomeAssistant, id: string, so: HassEntity, k: string, attr:
     case 'state': return stateText(hass, so);
     case 'brightness': return d === 'light' && so.state === 'on' && typeof a.brightness === 'number' ? `${Math.max(1, Math.round((a.brightness / 255) * 100))} %` : '';
     case 'kelvin': return d === 'light' && so.state === 'on' && a.color_temp_kelvin && a.color_mode === 'color_temp' ? `${Math.round(a.color_temp_kelvin / 50) * 50} K` : '';
+    case 'color': return d === 'light' ? litHue(so, translator(lang)) : '';
     case 'cover_position': return d === 'cover' ? pct(a.current_position) : '';
     case 'cover_tilt': return d === 'cover' ? pct(a.current_tilt_position) : '';
     case 'fan_speed': return d === 'fan' && so.state === 'on' ? pct(a.percentage) : '';
@@ -95,16 +97,14 @@ function piece(hass: HomeAssistant, id: string, so: HassEntity, k: string, attr:
 }
 
 /** the parts of the line, in the chosen order. undefined when nothing is chosen, so the card's own line is used */
-export function secondaryLine(hass: HomeAssistant, id: string, so: HassEntity | undefined, list: string[] | string | undefined, attr: string | undefined, lang: string, skip?: string, other?: string, short = false): string[] | undefined {
+export function secondaryLine(hass: HomeAssistant, id: string, so: HassEntity | undefined, list: string[] | string | undefined, attr: string | undefined, lang: string, other?: string, short = false): string[] | undefined {
   if (list === undefined) return undefined;
   const l = Array.isArray(list) ? list : [list];
   if (!so || !l.length || l.includes('none')) return [];
-  const norm = (s: string) => s.replace(/\s+/g, '').toLowerCase();
   const out: string[] = [];
   for (const k of l) {
     const p = piece(hass, id, so, k, attr, lang, other, short);
-    // the same as the big value next to it would say the same thing twice
-    if (p && !(skip && norm(p) === norm(skip)) && !out.includes(p)) out.push(p);
+    if (p && !out.includes(p)) out.push(p);
   }
   return out;
 }

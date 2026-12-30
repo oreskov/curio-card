@@ -119,7 +119,7 @@ export function humidControls(ctx: RenderCtx, it: Item) {
   const key = `${it.key}:hum`, cur = Number(a.humidity);
   const to = (f: number) => Math.min(max, Math.round((min + f * (max - min)) / step) * step);
   const f = Math.max(0, Math.min(1, (cur - min) / (max - min))), d = ctx.dragValue(key);
-  return gated(ctx, it, [{ id: 'hum', icon: MI.drop, label: ctx.t('target'), value: `${Math.round(d === undefined ? cur : to(d))} %`, body: () => slider(ctx, key, f, '', (v) => ctx.call('humidifier', 'set_humidity', { entity_id: it.id, humidity: Math.round(to(v)) }), ctx.t('target')) }]);
+  return gated(ctx, it, [{ id: 'hum', icon: MI.drop, label: ctx.t('target'), value: `${Math.round(d === undefined ? cur : to(d))} %`, body: () => slider(ctx, key, f, '', (v) => ctx.call('humidifier', 'set_humidity', { entity_id: it.id, humidity: Math.round(to(v)) }), ctx.t('target'), { span: { min, max, step } }) }]);
 }
 
 /* ---------------- updates ---------------- */

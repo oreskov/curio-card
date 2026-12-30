@@ -175,10 +175,12 @@ export const baseStyles = css`
   .ob:not(.col) { --bc: var(--cc-text); color: var(--cc-muted); background: color-mix(in srgb, var(--cc-text) 6%, var(--cvb, transparent)); border-color: color-mix(in srgb, var(--cc-text) 8%, transparent); }
   .ob.named { padding: 0 calc(12px * var(--cc-s)) 0 calc(9px * var(--cc-s)); }
   .ob span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 140px; color: var(--cc-text); }
-  .ob:where(:not(.inert)):hover:not([disabled]) { background: color-mix(in srgb, var(--bc) 20%, var(--cvb, transparent)); }
+  .ob:where(:not(.inert, .open, .lit)):hover:not([disabled]) { background: color-mix(in srgb, var(--bc) 20%, var(--cvb, transparent)); }
   .ob.inert { cursor: default; } .ob:where(:not(.inert)):active:not([disabled]) { transform: scale(0.94); }
   .ob.open, .ob.lit { background: var(--bc); color: var(--cc-card-solid, #111); box-shadow: 0 0 18px -2px color-mix(in srgb, var(--bc) 70%, transparent); }
   .ob.open span, .ob.lit span { color: inherit; }
+  /* the pointer makes a lit button a little lighter, never dark: that would look like off */
+  :is(.ob:is(.open, .lit), .tb.out):where(:not(.inert, .armed)):hover { background: color-mix(in srgb, #fff 14%, var(--bc, var(--cc-acc))); }
   .ob:not(.col).open, .ob:not(.col).lit { --bc: var(--cc-acc); }
   .ob[disabled] { opacity: 0.35; cursor: default; }
   /* a number of the device: its value always shows, also when the name gives way */
@@ -352,27 +354,33 @@ export const baseStyles = css`
 
   /* header */
   /* when the title and the summary don't fit on one line, the summary and buttons move under the title instead of squeezing it */
-  .head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 10px; margin: 0 2px calc(var(--cc-gap) + 4px); }
+  .head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 2px calc(var(--cc-gap) + 4px); }
   .head.emp { zoom: 0.82; margin: 2px 2px 4px; opacity: 0.92; }
   /* under a title the empty text needs no second accent mark */
   ha-card .head ~ .head.emp.emp::before { content: none; display: none; }
   /* the title keeps its longest word whole; the summary and buttons give way first */
   .head .title { min-width: auto; max-width: calc(100% - var(--hlead, 0px) - 10px); overflow-wrap: break-word; font-size: calc(20px * var(--cc-s) * var(--cc-tsk, 1)); font-weight: 500; letter-spacing: -0.01em; line-height: 1.2; }
+  /* the capitals stand in the middle of the title line, whatever the font; the padding gives back the height the trim takes */
+  @supports (text-box: trim-both cap alphabetic) {
+    .head .title { --cap-pad: calc((1.2em - 1cap) / 2); padding-block: var(--cap-pad); }
+    .head .title, .head.tscr .title > .tw { text-box: trim-both cap alphabetic; }
+  }
   .head .sp { flex: 1; }
   /* a long title beside the summary glides on one line (see _fitTitle) */
   .head.tscr { flex-wrap: nowrap; } .head.tscr .title { display: flex; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
-  .head.tscr .title > .tw { display: block; min-width: 0; overflow: hidden; padding-block: 0.12em; margin-block: -0.12em; }
+  .head.tscr .title > .tw { display: block; min-width: 0; overflow: hidden; padding-block: 0.4em; margin-block: -0.4em; }
   .head.tscr .hside { flex: none; }
   .grp-h.gscr .eyebrow { white-space: nowrap; overflow: hidden; min-width: 0; flex: 0 1 auto; }
   .eyebrow { font-size: 10.5px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--cc-faint); font-weight: 500; }
   .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 5px 10px; border-radius: 99px; white-space: nowrap;
     background: color-mix(in srgb, var(--cc-text) 5%, transparent); border: 1px solid color-mix(in srgb, var(--cc-text) 8%, transparent); color: var(--cc-muted); }
   .pill b { color: var(--cc-text); font-weight: 600; }
-  /* the summary sits on the title's line, small and quiet beside it, and by default grows with the title */
+  /* the summary sits on the title's line, quiet beside it. By default its letters are about 0.6 of the title's, never too small to read,
+     and a little smaller where that keeps it on the title's line (--pzf, see _fitSummary) */
   /* The pill is scaled through its sizes, not zoom, and never clips its own text: the browser can measure text a little narrower
      than Windows draws it, so the text may reach into the padding instead of being cut there. Only a summary too long for the line
      gets an ellipsis. It keeps a few pixels from the card's edge. */
-  .head .pill { --pz: max(0.7, calc(var(--cc-tz, var(--cc-tsk, 1)) * 0.78)); align-self: center; display: inline-flex; align-items: center; gap: 0; flex: 0 1 auto; max-width: 100%; min-width: 0; }
+  .head .pill { --pz: max(0.86, calc(max(0.95, var(--cc-tz, var(--cc-tsk, 1)) * 1.05) * var(--pzf, 1))); align-self: center; display: inline-flex; align-items: center; gap: 0; flex: 0 1 auto; max-width: 100%; min-width: 0; }
   .head .pill.pill { padding: calc(3px * var(--pz)) calc(9px * var(--pz) + 1px) calc(3px * var(--pz)) calc(9px * var(--pz) + 1px); font-size: calc(var(--pfs, 11.5px) * var(--pz)); line-height: 1.2; overflow: visible; }
   .head .pill .pt { min-width: 0; white-space: nowrap; overflow: clip; overflow-clip-margin: 8px; text-overflow: ellipsis; }
   .head .pill .dot { flex: none; display: inline-block; width: calc(6px * var(--pz)); height: calc(6px * var(--pz)); margin: 0 calc(5px * var(--pz)) 0 0; }
@@ -387,17 +395,18 @@ export const baseStyles = css`
   button.pill:hover { background: color-mix(in srgb, currentColor 16%, transparent); }
   /* the title's own buttons: small and quiet beside the summary, sized with it (no zoom, so no text can be cut) */
   .head.hb { container-type: inline-size; }
-  .tbtns { --pz: max(0.7, calc(var(--cc-tz, var(--cc-tsk, 1)) * 0.78)); display: flex; align-items: center; gap: calc(6px * var(--pz)); flex: none; align-self: center; }
+  .tbtns { --pz: max(0.86, calc(max(0.95, var(--cc-tz, var(--cc-tsk, 1)) * 1.05) * var(--pzf, 1))); display: flex; align-items: center; gap: calc(6px * var(--pz)); flex: none; align-self: center; }
+  :where(.head.slim) .tbtns, .head:where(.slim) .pill { --pz: 0.78; }
   ha-card.psz-s .tbtns { --pz: 0.75; } ha-card.psz-m .tbtns { --pz: 0.9; } ha-card.psz-l .tbtns { --pz: 1.05; } ha-card.psz-xl .tbtns { --pz: 1.25; }
   .tb { display: inline-flex; align-items: center; justify-content: center; gap: calc(5px * var(--pz)); height: calc(27px * var(--pz)); min-width: calc(27px * var(--pz)); padding: 0 calc(11px * var(--pz) + 1px) 0 calc(9px * var(--pz)); border-radius: 99px; font: inherit; font-size: calc(12px * var(--pz)); white-space: nowrap; overflow: visible;
     color: var(--cc-muted); background: color-mix(in srgb, var(--cc-text) 5%, transparent); border: 1px solid color-mix(in srgb, var(--cc-text) 8%, transparent); cursor: pointer;
     -webkit-tap-highlight-color: transparent; transition: background 0.2s, border-color 0.2s, color 0.2s, transform 0.15s; --mdc-icon-size: calc(16px * var(--pz)); }
   .tb ha-icon, .tb ha-state-icon { --mdc-icon-size: calc(16px * var(--pz)); display: flex; }
   .tb:where(:not(.inert)):hover { color: var(--cc-text); background: color-mix(in srgb, var(--cc-text) 9%, transparent); }
-  .tb.out, .tb.out:hover { color: var(--cc-card-solid, #111); border-color: transparent; background: var(--bc, var(--cc-acc)); } .tb:disabled { opacity: 0.35; pointer-events: none; }
+  .tb.out:where(:not(.armed)), .tb.out:where(:not(.armed)):hover { color: var(--cc-card-solid, #111); border-color: transparent; } .tb.out { background: var(--bc, var(--cc-acc)); } .tb:disabled { opacity: 0.35; pointer-events: none; }
   .tb.inert { cursor: default; } .tb:where(:not(.inert)):active { transform: scale(0.95); }
   .tb.s-icon { padding: 0; } .tb.s-text { padding: 0 calc(11px * var(--pz) + 1px); }
-  .tb.col { color: var(--bc); border-color: color-mix(in srgb, var(--bc) 35%, transparent); background: color-mix(in srgb, var(--bc) 10%, transparent); }
+  .tb.col:where(:not(.out)) { color: var(--bc); border-color: color-mix(in srgb, var(--bc) 35%, transparent); background: color-mix(in srgb, var(--bc) 10%, transparent); }
   .tb.armed { color: var(--cc-bad); border-color: color-mix(in srgb, var(--cc-bad) 45%, transparent); background: color-mix(in srgb, var(--cc-bad) 14%, transparent); }
   /* like the lock: a thin line runs out while the second press is still possible */
   .tb.armed, .pill.armed { position: relative; }
@@ -541,7 +550,17 @@ export const baseStyles = css`
   .slider.thin { height: 18px; margin: -6px 0; cursor: pointer; }
   /* drawn as a meter (render/meter.ts), which stands a little outside at 0 and 100 % */
   .slider.mtr, .ovl-s .slider.mtr { background: none; overflow: visible !important; border-radius: 6px !important; }
+  /* numbers under an open slider (render/numbers.ts): the line gives them its lowest part, and the slider is higher where there is room.
+     It is a whole number of fine lines wide, so the last one stands at the end. A press a little below still finds a number */
+  .slider.nums { --nh: 14px; width: round(down, 100%, var(--px5)); margin-inline: auto !important; border-radius: 0 !important; }
+  .ovl-s:has(> .nums) { flex: 0 1 calc(60px * var(--cc-s)); min-height: calc(46px * var(--cc-s)); } .ovl-s .slider.nums { height: 100% !important; overflow: visible !important; }
+  .row .ovl:has(.nums) { padding-block: 2px; } .row .ovl-s:has(> .nums) { flex: 1; min-height: 0; align-self: stretch; display: flex; align-items: center; } .row .ovl-s .slider.nums { height: min(40px, 100%) !important; } .row .ovl.col .ovl-s:has(> .nums) { flex: 0 1 46px; min-height: 34px; } .row .ovl.col .ovl-s .slider.nums { height: 100% !important; }
+  .slider.nums > curio-meter { bottom: var(--nh); } .slider.nums::after { content: ''; position: absolute; inset: 0 -6px -10px; }
+  .slider.flat.nums { background: none; } .slider.flat.nums > .trk { border-radius: calc(12px * var(--cc-s)); inset: 0 0 calc(var(--nh) + 3px); background: var(--cc-track); }
+  .slider.flat.nums .knob { top: 5px !important; bottom: 5px !important; }
+  .slider.flat.nums.ct > .trk { background: linear-gradient(90deg, #ff9f43, #ffd9a8 45%, #f3f6ff 70%, #b9d6ff); }
   /* slider_style: bar. The plain filled bar, the same in every theme */
+  .slider.flat > .trk { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; }
   .slider.flat .fill { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: linear-gradient(90deg, color-mix(in srgb, var(--ec) 50%, transparent), var(--ec)); }
   .it:not(.on) .slider.flat:not(.pos) .fill { background: color-mix(in srgb, var(--cc-text) 32%, transparent); }
   .slider.flat .knob { top: 6px; bottom: 6px; width: 3px; border-radius: 3px; background: #fffffff0; transform: translateX(-8px); }
@@ -576,13 +595,21 @@ export const baseStyles = css`
   /* media tile */
   .tile.media { padding: calc(16px * var(--cc-s)); gap: 14px; min-height: 100%; }
   @container cc (min-width: 600px) { .items:not(.cols):not(.c1) .tile.media { grid-column: span 2; } }
-  .tile.media .bgart { position: absolute; inset: -40px; z-index: -1; background-size: cover; background-position: center; filter: blur(42px) saturate(1.5); opacity: 0.45; transition: opacity 0.6s; }
-  .tile.media:not(.playing) .bgart { opacity: 0.2; }
-  /* the chips and own buttons get the card's own colour behind their tint, so they can be read on a cover of any brightness */
-  ha-card:not(.no-fill) .tile.media.has-art { --cvb: color-mix(in srgb, var(--cc-card-solid, #1c1c1e) 45%, transparent); }
+  /* the cover as a background (render/cover.ts). It lies on the item's own background and under all it holds, so a player is a layer of
+     its own, always: a layer that comes and goes makes the cover flash */
+  .it.k-media { isolation: isolate; }
+  .bgart { position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: inherit; pointer-events: none; opacity: var(--cva); transition: opacity 0.6s; }
+  .bgart > i { position: absolute; inset: -40px; background-size: cover; background-position: center; filter: blur(42px) saturate(1.5); }
+  .cov { --cva: 0.45; --cvl: 1.6; --cvt: 82%; --cvg: 38%; } .cov-rest { --cva: 0.2; } .cov-strong { --cva: 0.85; --cvl: 1.2; --cvt: 94%; --cvg: 14%; } .cov-strong.cov-rest { --cva: 0.5; }
   /* only where the cover is bright it is turned down (the picture over itself, inverted), so it keeps its colours and a dark cover stays as it is. Light mode the other way round, in light.ts */
-  .tile.media .bgart::after { content: ''; position: absolute; inset: 0; background: inherit; filter: grayscale(1) invert(0.73) brightness(1.6); mix-blend-mode: multiply; }
-  ha-card:not(.no-fill) .tile.media.has-art :is(.m-artist, .eyebrow, .times, .prow) { color: color-mix(in srgb, var(--cc-text) 82%, transparent); }
+  .bgart > i::after { content: ''; position: absolute; inset: 0; background: inherit; filter: grayscale(1) invert(0.73) brightness(var(--cvl)); mix-blend-mode: multiply; }
+  /* a row has no box: the colour begins at the cover and dies out towards the other side */
+  .row > .bgart { -webkit-mask-image: linear-gradient(90deg, #000 0, transparent 85%); mask-image: linear-gradient(90deg, #000 0, transparent 85%); }
+  ha-card.icp-right .row > .bgart { -webkit-mask-image: linear-gradient(270deg, #000 0, transparent 85%); mask-image: linear-gradient(270deg, #000 0, transparent 85%); }
+  /* the chips and own buttons get the card's own colour behind their tint, so they can be read on a cover of any brightness */
+  .it.cov { --cvb: color-mix(in srgb, var(--cc-card-solid, #1c1c1e) 45%, transparent); }
+  ha-card .it.cov :is(.m-artist, .eyebrow, .times, .prow, .sub) { color: color-mix(in srgb, var(--cc-text) var(--cvt), transparent); }
+  ha-card:not(.th-instrument) .cov .big.txtv .v, .cov-strong :is(.grpb:not(.on, .open), .rv.tapv:not(.on) .ci), .cov-strong:not(.on) .gc:not(.open) { color: color-mix(in srgb, var(--cc-text) var(--cvt), transparent); }
   .tile.media.on { background: var(--cc-tile-bg); }
   .m-top { display: flex; gap: 14px; align-items: center; }
   .art { width: calc(84px * var(--cc-s)); height: calc(84px * var(--cc-s)); border-radius: 14px; flex: none; overflow: hidden; display: grid; place-items: center; background: color-mix(in srgb, var(--cc-text) 6%, transparent);
@@ -591,8 +618,7 @@ export const baseStyles = css`
   .art img { width: 100%; height: 100%; object-fit: cover; }
   .m-txt { min-width: 0; flex: 1; }
   .tile.media .eyebrow { color: color-mix(in srgb, var(--cc-text) 55%, transparent); }
-  /* the player follows the card's look: no fill takes the blurred cover away, the icon size sizes the cover */
-  ha-card.no-fill .tile.media .bgart { display: none; }
+  /* the player follows the card's look: the icon size sizes the cover */
   ha-card.isz-s .tile.media .art { zoom: 0.82; } ha-card.isz-l .tile.media .art { zoom: 1.2; } ha-card.isz-xl .tile.media .art { zoom: 1.4; }
   /* media_compact: a small cover, a thin progress bar, and every button on one line when there is room */
   .tile.media.compact { gap: 10px; }
@@ -669,10 +695,17 @@ export const baseStyles = css`
   .scroll > .mq { display: inline-block; will-change: transform; }
   .m-end { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; align-self: stretch; flex: none; }
   .m-end .eq { align-self: flex-end; }
-  .m-end .grpb { margin-top: auto; position: relative; background: color-mix(in srgb, var(--cc-text) 8%, transparent); }
+  .grpb { position: relative; } .vgrp { display: flex; align-items: center; gap: 10px; flex: none; }
+  /* rows stand in line: a player that can't be grouped keeps the place of the button empty */
+  .row.k-media > .right > .vb:not(:first-child) { margin-inline: var(--gpb, 0) var(--gpe, 0); }
+  ha-card:has(.vgrp:not(.last)) { --gpb: 43px; } ha-card:has(.vgrp.last) { --gpe: 43px; }
+  .rv.tapv.grpb.on { background: color-mix(in srgb, var(--cc-acc) 18%, transparent); } .rv.tapv.grpb.on .ci { color: var(--cc-acc); } .ob.grpb .ci { width: calc(18px * var(--cc-s)); height: calc(18px * var(--cc-s)); }
+  .m-end .grpb { margin-top: auto; background: color-mix(in srgb, var(--cc-text) 8%, transparent); }
   .m-end .grpb.on { color: var(--cc-acc); background: color-mix(in srgb, var(--cc-acc) 18%, transparent); }
   .grpb b { position: absolute; top: -4px; right: -4px; min-width: 16px; height: 16px; border-radius: 8px; font-size: 10px; display: grid; place-items: center; background: var(--cc-acc); color: #111; }
   .grp-panel { display: flex; flex-direction: column; gap: 4px; padding: 10px; border-radius: 14px; background: color-mix(in srgb, #000 22%, transparent); animation: cc-in 0.2s ease; max-height: 320px; overflow-y: auto; }
+  .row:has(.grp-panel.inrow) { flex-wrap: wrap; } .grp-panel.inrow { flex: 1 0 100%; box-sizing: border-box; margin: 2px 0; background: color-mix(in srgb, var(--cc-text) 5%, transparent); }
+  .selmenu > .grp-panel { flex: 1 1 auto; min-height: 0; max-height: none; padding: 0 0 2px; border-radius: 0; background: none; animation: none; overscroll-behavior: contain; scrollbar-width: thin; }
   .grp-panel small { font-size: 11px; color: var(--cc-muted); margin: 4px 4px 2px; }
   .grp-panel .gm { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; color: var(--cc-text); font: inherit; font-size: 13px; text-align: left; background: none; border: 0; cursor: pointer; }
   .grp-panel .gm:hover:not([disabled]) { background: color-mix(in srgb, var(--cc-text) 7%, transparent); }

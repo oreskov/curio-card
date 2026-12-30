@@ -44,6 +44,8 @@ export function fitButton(hass: HomeAssistant | undefined, raw: any, from: Spot,
   if (to === 'menu' && from !== 'menu') { delete b.place; delete b.show; }
   // only a row in a menu has room for values of other entities
   if (from === 'menu' && to !== 'menu' && b.values) { if (b.values.length) notes.add('values'); delete b.values; }
+  // the room is for the numbers of a separator, so only there and in its menus it is kept
+  if (to !== 'line' && to !== 'menu') { delete b.area; if (Array.isArray(b.menu)) b.menu = b.menu.map(({ area: _a, ...x }: any) => x); }
   if (from === to || (onItem(from) && onItem(to))) return { data: b, notes: [...notes] };
 
   const own: string | undefined = b.entity || undefined;

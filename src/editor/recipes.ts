@@ -47,8 +47,10 @@ export const RECIPES: Recipe[] = [
     config: { title: '', layout: 'list', filter: { include: [{ conditions: [c('domain', 'is', 'update'), c('state', 'is', 'on')] }] }, entities: [] } },
   { id: 'humid', cat: 'measure', icon: 'mdi:water-percent', color: '#4fa8f0',
     config: { title: '', layout: 'grid', filter: { include: [{ conditions: [c('domain', 'is', 'sensor'), c('device_class', 'is', 'humidity')] }] }, entities: [] } },
-  // not a list of entities but another kind of card (mode: welcome, mode: separator); the editor switches over
+  // not a list of entities but another kind of card (mode: welcome, messages, separator or cards); the editor switches over
   { id: 'welcome', cat: 'dash', icon: 'mdi:weather-sunset-up', color: '#ffb35c', config: {} },
+  { id: 'messages', cat: 'dash', icon: 'mdi:message-alert-outline', color: '#8fd18a', config: {} },
   { id: 'separator', cat: 'dash', icon: 'mdi:minus', color: '#ee9b5d', config: {} },
+  { id: 'cards', cat: 'dash', icon: 'mdi:cards-outline', color: '#7fb4ff', config: {} },
   { id: 'own', cat: 'own', icon: 'mdi:creation-outline', color: '#9a9aa3', config: { entities: [], filter: undefined, color_rules: undefined } },
 ];

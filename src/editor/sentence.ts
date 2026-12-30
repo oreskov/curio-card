@@ -21,6 +21,20 @@ export const rawValue = (c: Condition): string => {
 /** the values one by one: a list for "is one of", else the single value */
 export const valueTokens = (c: Condition): string[] => (isList(c.operator) ? splitList(rawValue(c)) : rawValue(c).trim() ? [rawValue(c).trim()] : []);
 
+/** the condition about another entity. ownId is the rules' own entity: a condition about it names none, so it keeps
+    following the element. Choosing another ties the condition to that one, and choosing the own one again unties it */
+export function aimAt(c: Condition, id: string, hass?: HomeAssistant, ownId?: string): Condition {
+  const free = c.entity === undefined;
+  if (ownId && (id.trim() === ownId || (free && !id.trim()))) {
+    if (free) return c;
+    const { entity: _e, match: _m, ...own } = c;
+    return own;
+  }
+  // a rule that was just started asks a number how large it is
+  const fresh = (free || (typeof c.entity === 'string' && !c.entity.trim())) && c.field === 'state' && c.operator === 'is' && !rawValue(c);
+  return { ...c, entity: id, ...(fresh && toNum(hass?.states[id]?.state as any) !== null ? { operator: 'gt' } : {}) };
+}
+
 /** what is unusual about a condition, so the editor can show it as written instead of guessing */
 export interface Odd { for?: boolean; field?: boolean; operator?: boolean; value?: boolean; match?: boolean; entity?: boolean; type?: boolean; extra?: string[] }
 const KNOWN = new Set(['field', 'operator', 'value', 'attribute', 'entity', 'match', 'for']);

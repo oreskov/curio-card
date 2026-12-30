@@ -258,6 +258,15 @@ export function createRequire(list?: Rule[]) {
   return (ctx: Ctx) => rules.some((conds) => conds.every((c) => condMatches(c, ctx)));
 }
 
+const asked = new WeakMap<Rule[], ReturnType<typeof createRequire>>();
+/** "show only if": is it met for this entity? A condition without an entity of its own is about this one. No rules, or none that is finished: yes */
+export function met(rules: Rule[] | undefined, id: string, so: HassEntity | undefined, hass: HomeAssistant): boolean {
+  if (!Array.isArray(rules) || !rules.length) return true;
+  if (!asked.has(rules)) asked.set(rules, createRequire(rules));
+  const req = asked.get(rules);
+  return !req || (!!so && req({ id, so, hass }));
+}
+
 export function createColorRules(list?: ColorRule[]) {
   if (!Array.isArray(list) || !list.length) return null;
   const rules = list.filter((r) => r && (r.color || r.animation) && Array.isArray(r.conditions) && r.conditions.length && r.conditions.every(condComplete));

@@ -58,7 +58,7 @@ export const themeStyles = css`
   ha-card.th-pulse .tile .slider.thin { margin: 6px 0; }
   ha-card.th-pulse .chip, ha-card.th-pulse .chip .ico { border-radius: 10px; }
   ha-card.th-pulse .spark { height: 52px; }
-  ha-card.th-pulse .tile.media .bgart { opacity: 0.22; }
+  ha-card.th-pulse .cov-calm { --cva: 0.22; }
 
   /* ---------- Instrument ---------- */
   ha-card.th-instrument {
@@ -74,7 +74,7 @@ export const themeStyles = css`
   }
   ha-card.th-instrument .head .title, ha-card.th-instrument .nm { text-transform: uppercase; letter-spacing: 0.16em; font-size: 11.5px; font-weight: 500; }
   ha-card.th-instrument .head .title { font-size: calc(14px * var(--cc-tsk, 1)); letter-spacing: 0.32em; }
-  ha-card.th-instrument .head::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--cc-led); box-shadow: 0 0 10px var(--cc-led); align-self: flex-end; margin-bottom: calc((16.8px * var(--cc-tsk, 1) - 8px) / 2); }
+  ha-card.th-instrument .head::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--cc-led); box-shadow: 0 0 10px var(--cc-led); }
   ha-card.th-instrument .tile, ha-card.th-instrument .cell { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 6px 14px -8px rgba(0, 0, 0, 0.8); }
   ha-card.th-instrument .tile.on, ha-card.th-instrument .tile.alert { background: var(--cc-tile-bg); border-color: color-mix(in srgb, var(--ec) 55%, #000); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 0 0 1px color-mix(in srgb, var(--ec) 25%, transparent); }
   /* no item border: also drop the 1px ring and top highlight this theme draws with shadows */
@@ -169,7 +169,7 @@ export const themeStyles = css`
     --cc-font: 'Share Tech Mono', 'JetBrains Mono', ui-monospace, monospace; --cc-num-font: var(--cc-font);
   }
   ha-card.th-thermal .head .title { text-transform: uppercase; letter-spacing: 0.3em; font-size: calc(14px * var(--cc-tsk, 1)); }
-  ha-card.th-thermal .head::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #ff3b3b; box-shadow: 0 0 10px #ff3b3b; align-self: flex-end; margin-bottom: calc((16.8px * var(--cc-tsk, 1) - 8px) / 2); animation: cc-blink 2s steps(1) infinite; }
+  ha-card.th-thermal .head::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #ff3b3b; box-shadow: 0 0 10px #ff3b3b; animation: cc-blink 2s steps(1) infinite; }
   ha-card.th-thermal .nm, ha-card.th-thermal .eyebrow { text-transform: uppercase; letter-spacing: 0.14em; font-size: 11px; }
   ha-card.th-thermal .tile, ha-card.th-thermal .cell, ha-card.th-thermal .chip {
     --hh: calc(268 + var(--heat) * 142);
@@ -186,6 +186,8 @@ export const themeStyles = css`
       linear-gradient(#fff, #fff) right bottom / 10px 1px no-repeat, linear-gradient(#fff, #fff) right bottom / 1px 10px no-repeat;
     opacity: 0; transition: opacity 0.3s; }
   ha-card.th-thermal .tile:where(:not(.inert)):hover::before, ha-card.th-thermal .cell:where(:not(.inert)):hover::before, ha-card.th-thermal .alert::before { opacity: 0.55; }
+  /* the cover's colours take the place of the heat, as on a tile */
+  ha-card.th-thermal .cell.cov { background: var(--cc-tile-bg); }
   ha-card.th-thermal .big { text-shadow: 0 2px 14px rgba(0, 0, 0, 0.6); letter-spacing: 0.02em; }
   ha-card.th-thermal .big .u, ha-card.th-thermal .big .deg, ha-card.th-thermal .sub { color: rgba(255, 240, 230, 0.7); }
   ha-card.th-thermal .ico { background: rgba(0, 0, 0, 0.35); color: rgba(255, 240, 230, 0.85); box-shadow: none !important; }
@@ -319,7 +321,7 @@ export const themeStyles = css`
     background: linear-gradient(90deg, var(--au1), var(--au2), var(--au3), var(--au2), var(--au1)) 0 0 / 250% 100%;
     -webkit-background-clip: text; background-clip: text; color: transparent; animation: cc-aurora 6s ease-in-out infinite alternate; }
   ha-card.th-aurora:not([class*='tst-']) .head::before, ha-card.tst-aurora.tst-aurora .head::before {
-    content: ''; width: 7px; height: 7px; align-self: flex-end; margin-bottom: calc((25.2px * var(--cc-s) * var(--cc-tsk, 1) - 7px) / 2); flex: none; transform: rotate(45deg); border-radius: 1.5px;
+    content: ''; width: 7px; height: 7px; flex: none; transform: rotate(45deg); border-radius: 1.5px;
     background: linear-gradient(135deg, var(--au1), var(--au3)); box-shadow: 0 0 10px var(--au2); animation: cc-twinkle 3s ease-in-out infinite; }
   ha-card.no-tacc.no-tacc.no-tacc .head::before { content: none; display: none; }
   /* room the accent before the title takes, so a long title never pushes it onto a line of its own */
@@ -339,7 +341,7 @@ export const themeStyles = css`
   ha-card.tdc-line.ta-center .head .title::after { background: linear-gradient(90deg, transparent, var(--cc-title-c, var(--cc-acc)) 50%, transparent); box-shadow: none; }
   ha-card.tdc-line.ta-right .head .title::after { background: linear-gradient(270deg, var(--cc-title-c, var(--cc-acc)) 0, var(--cc-title-c, var(--cc-acc)) 30px, color-mix(in srgb, var(--cc-title-c, var(--cc-acc)) 55%, transparent) 30px, transparent 100%); }
   ha-card.tdc-line .head { margin-bottom: calc(var(--cc-gap) + 10px); }
-  ha-card.tdc-fill .head .title { padding: 3px 12px; margin: 0 2px; }
+  ha-card.tdc-fill .head .title { padding: calc(3px + var(--cap-pad, 0px)) 12px; margin: 0 2px; }
   ha-card.tdc-fill .head .title::after { inset: 0; border-radius: 10px; background: color-mix(in srgb, var(--cc-title-c, var(--cc-acc)) 14%, transparent); }
   /* title_animation: drawn with opacity and drop-shadow, so it also works on gradient titles. Aurora keeps its colour drift */
   ha-card { --tas: 1; } ha-card.tsp-slow { --tas: 1.8; } ha-card.tsp-fast { --tas: 0.55; }
@@ -358,7 +360,7 @@ export const themeStyles = css`
     font-family: Inter, 'SF Pro Display', 'Segoe UI Variable', 'Segoe UI', Roboto, system-ui, sans-serif; text-transform: none;
     font-size: calc(19px * var(--cc-s) * var(--cc-tsk, 1)); font-weight: 650; letter-spacing: -0.03em; }
   ha-card.th-pulse:not([class*='tst-']) .head::before, ha-card.tst-pulse.tst-pulse .head::before {
-    content: ''; width: 4px; height: calc(18px * var(--cc-s) * var(--cc-tsk, 1)); border-radius: 3px; align-self: flex-end; margin: 0 -2px calc(2.4px * var(--cc-s) * var(--cc-tsk, 1)) 0;
+    content: ''; width: 4px; height: calc(18px * var(--cc-s) * var(--cc-tsk, 1)); border-radius: 3px; margin: 0 -2px 0 0;
     background: var(--cc-acc, #ff8a3d); box-shadow: 0 0 12px color-mix(in srgb, var(--cc-acc, #ff8a3d) 70%, transparent); animation: cc-beat 2.4s ease-in-out infinite; }
   @keyframes cc-beat { 0%, 70%, 100% { transform: scaleY(1); } 78% { transform: scaleY(1.35); } 86% { transform: scaleY(0.85); } }
   @media (prefers-reduced-motion: reduce) { ha-card .head::before { animation: none !important; } }
@@ -368,7 +370,7 @@ export const themeStyles = css`
   ha-card.ts-l.tst-glass.tst-glass .head .title { font-weight: 600; }
   ha-card.tst-glass.tst-glass .head::before { content: none; }
   ha-card.tst-instrument.tst-instrument .head .title { font-family: Inter, 'Segoe UI', Roboto, system-ui, sans-serif; text-transform: uppercase; font-size: calc(14px * var(--cc-tsk, 1)); font-weight: 500; letter-spacing: 0.32em; }
-  ha-card.tst-instrument.tst-instrument .head::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--cc-led, #f0b04f); box-shadow: 0 0 10px var(--cc-led, #f0b04f); align-self: flex-end; margin-bottom: calc((16.8px * var(--cc-tsk, 1) - 8px) / 2); animation: none; }
+  ha-card.tst-instrument.tst-instrument .head::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--cc-led, #f0b04f); box-shadow: 0 0 10px var(--cc-led, #f0b04f); animation: none; }
   ha-card.tst-thermal.tst-thermal .head .title { font-family: 'Share Tech Mono', 'JetBrains Mono', ui-monospace, monospace; text-transform: uppercase; font-size: calc(14px * var(--cc-tsk, 1)); font-weight: 400; letter-spacing: 0.3em; }
-  ha-card.tst-thermal.tst-thermal .head::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #ff3b3b; box-shadow: 0 0 10px #ff3b3b; align-self: flex-end; margin-bottom: calc((16.8px * var(--cc-tsk, 1) - 8px) / 2); animation: cc-blink 2s steps(1) infinite; }
+  ha-card.tst-thermal.tst-thermal .head::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #ff3b3b; box-shadow: 0 0 10px #ff3b3b; animation: cc-blink 2s steps(1) infinite; }
 `;

@@ -4,6 +4,7 @@
 import { LitElement, css, html } from 'lit';
 import type { CardConfig, ThemeId } from '../types';
 import { keepPixels, onPixels } from '../pixels';
+import { markAt, marks as numbers, ruler, type Span } from './numbers';
 
 const METERS: ThemeId[] = ['glass', 'aurora', 'pulse', 'instrument', 'thermal'];
 /** the look of the card's sliders: a theme's meter (borrowed in slider_style, else the card's own), or a plain filled bar */
@@ -18,6 +19,8 @@ export interface Level {
   theme: ThemeId;
   /** a light's kelvin or colour: the whole length shows what can be chosen, and the mark stands at the choice */
   scale?: 'ct' | 'hue';
+  /** what it runs between, when there are numbers under it: the tall lines then stand at the numbers */
+  span?: Span;
   /** the element's own colour all the way, not the theme's colours */
   own?: boolean;
   /** quiet movement while music plays */
@@ -92,9 +95,14 @@ export class CurioMeter extends LitElement {
     const pw = Math.round((W + 2 * PAD) * dpr), ph = Math.round(H * dpr);
     if (el.width !== pw || el.height !== ph) { el.width = pw; el.height = ph; el.style.width = `${pw / dpr}px`; el.style.height = `${ph / dpr}px`; }
     const px = (x: number) => Math.round(x * dpr) / dpr;
-    const c = this._col, { v, theme } = this.level, X = px(v * W), left = Math.round(PAD * dpr);
+    const c = this._col, { v, theme, span } = this.level, left = Math.round(PAD * dpr);
     // the size it is drawn for is the big slider's
     const k = Math.min(1.15, H / 46), step = onPixels(5), thin = onPixels(1), line = onPixels(2);
+    const nums = span && ruler(span, W, step);
+    /** how tall a fine line is: 2 at a number, 1 between two of them, 0 the rest. Without numbers it is a plain rhythm */
+    const rank = (i: number, big = 10, mid = 5) => (nums ? (nums.big.has(i) ? 2 : nums.mid.has(i) ? 1 : 0) : i % big ? (i % mid ? 0 : 1) : 2);
+    // on a number, the mark stands on the number's own line
+    const list = span ? numbers(span, W) : []; const on = list.find((m) => Math.abs(m.at - v) * W < 1.5); const X = on ? markAt(on, W, theme) : px(v * W);
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, pw, ph); g.setTransform(dpr, 0, 0, dpr, left, 0);
 
     // a scale is lit all the way, and its colours are its own
@@ -108,13 +116,16 @@ export class CurioMeter extends LitElement {
     /** upright lines from one side of the value: how high, from where, and how strong */
     const marks = (lit: boolean, paint: string | CanvasGradient, one: (i: number) => { y: number; h: number; w?: number; a?: number }) => {
       g.fillStyle = paint;
-      for (let i = 0; i * step <= W - thin; i++) {
+      for (let i = 0; i * step <= (nums ? W + 1 : W - thin); i++) {
         const x = i * step; if (lit !== lights(x)) continue;
         const m = one(i); g.globalAlpha = m.a ?? 1; g.fillRect(x, px(m.y), m.w ?? thin, px(m.h));
       }
       g.globalAlpha = 1;
     };
     const rect = (x: number, y: number, w: number, h: number, paint: string | CanvasGradient, a = 1) => { g.globalAlpha = a; g.fillStyle = paint; g.fillRect(px(x), px(y), w, h); g.globalAlpha = 1; };
+
+    /** where there are no fine lines, a short one leads down to each number */
+    const feet = (y: number) => list.forEach((m) => rect(markAt(m, W, theme) - thin / 2, y, thin, H - y, c.tx, 0.4));
 
     if (theme === 'aurora') {
       const base = px(H * 0.78), ray = onPixels(4), sway = this._time;
@@ -134,6 +145,7 @@ export class CurioMeter extends LitElement {
       const part = new Path2D(); part.rect(-PAD, 0, PAD + E, H);
       g.save(); g.clip(part); rays(true); tint(across(0, W, 'm0', 'm1', 'm2')); g.restore();
       rect(0, base, W, line, c.tx, 0.2); rect(0, base, E, strip, across(0, W, 'm0', 'm1', 'm2'));
+      feet(base + strip);
       const tip = g.createLinearGradient(0, base, 0, 0); tip.addColorStop(0, c.hot); tip.addColorStop(0.6, c.hot); tip.addColorStop(1, 'transparent');
       rect(X - line / 2, 0, line, base + line, tip);
       return;
@@ -141,9 +153,9 @@ export class CurioMeter extends LitElement {
     if (theme === 'thermal') {
       const thick = onPixels(5 * Math.max(0.6, k)), top = px(H * 0.36), under = top + thick + onPixels(3 * k);
       const heat = across(0, W, 'm0', 'm1', 'm2', 'm3', 'm4', 'm5');
-      const mark = (i: number) => ({ y: under, h: (i % 10 ? (i % 5 ? 5 : 9) : 14) * Math.min(1, k), w: i % 10 ? thin : onPixels(1.6) });
+      const mark = (i: number) => ({ y: under, h: [5, 9, 14][rank(i)] * Math.min(1, k), w: rank(i) < 2 ? thin : onPixels(1.6) });
       rect(0, top, W, thick, c.tx, 0.16); rect(0, top, E, thick, heat);
-      marks(false, c.tx, (i) => ({ ...mark(i), a: i % 5 ? 0.24 : 0.4 })); marks(true, heat, mark);
+      marks(false, c.tx, (i) => ({ ...mark(i), a: rank(i) ? 0.4 : 0.24 })); marks(true, heat, mark);
       const s = 5 * Math.max(0.75, k);
       g.fillStyle = c.hot; g.beginPath(); g.moveTo(X, top - onPixels(1.5)); g.lineTo(X - s, top - s * 1.75); g.lineTo(X + s, top - s * 1.75); g.fill();
       return;
@@ -153,6 +165,7 @@ export class CurioMeter extends LitElement {
       // near an end the beat is drawn together, so its peak stays at the value
       const at = (dx: number) => X + (dx < 0 ? Math.max(-X, dx * s) : Math.min(W - X, dx * s));
       const path = (...p: [number, number][]) => { g.beginPath(); p.forEach(([x, z], i) => (i ? g.lineTo(x, z) : g.moveTo(x, z))); g.stroke(); };
+      feet(y + onPixels(4));
       g.lineWidth = line; g.lineJoin = g.lineCap = 'round';
       if (at(18) < W && !scale) { g.globalAlpha = 0.24; g.strokeStyle = c.tx; path([at(18), y], [W, y]); g.globalAlpha = 1; }
       if (scale) g.lineWidth = strip;
@@ -160,8 +173,8 @@ export class CurioMeter extends LitElement {
       return;
     }
     if (theme === 'instrument') {
-      const mark = (i: number) => { const h = H * (i % 10 ? (i % 5 ? 0.34 : 0.52) : 0.76); return { y: H - h, h }; };
-      marks(false, c.tx, (i) => ({ ...mark(i), a: i % 5 ? 0.26 : 0.42 })); marks(true, scale ? across(0, W) : c.e, mark);
+      const mark = (i: number) => { const h = H * [0.34, 0.52, 0.76][rank(i)]; return { y: H - h, h }; };
+      marks(false, c.tx, (i) => ({ ...mark(i), a: rank(i) ? 0.42 : 0.26 })); marks(true, scale ? across(0, W) : c.e, mark);
       if (scale) rect(0, H - strip, W, strip, across(0, W));
       rect(X - line / 2, 0, line, H, c.hot);
       return;
@@ -170,8 +183,8 @@ export class CurioMeter extends LitElement {
     // all of the lines of one kind are one path, so none is painted over another
     const lean = (lit: boolean, big: boolean) => {
       g.beginPath();
-      for (let i = 0; i * step <= W - thin; i++) {
-        const x = i * step; if (lit !== lights(x) || big !== (i % 8 === 0)) continue;
+      for (let i = 0; i * step <= (nums ? W + 1 : W - thin); i++) {
+        const x = i * step; if (lit !== lights(x) || big !== (rank(i, 8, 8) === 2)) continue;
         const h = big ? short * 1.65 : short; g.moveTo(x + thin / 2, base); g.lineTo(x + thin / 2 + h * 0.4, base - h);
       }
       g.stroke();

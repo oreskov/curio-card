@@ -77,6 +77,12 @@ export function hueName(h: number, t: Translator) {
   return t('color_' + keys[lim.findIndex((l) => h < l)]);
 }
 
+/** the colour a light shines in right now, or nothing when it is white or off */
+export const litHue = (so: HassEntity, t: Translator): string => {
+  const a = so.attributes;
+  return so.state === 'on' && Array.isArray(a.hs_color) && a.color_mode && !['color_temp', 'brightness', 'onoff'].includes(a.color_mode) ? hueName(a.hs_color[0], t) : '';
+};
+
 function decimalsOf(hass: HomeAssistant, id: string, state: string) {
   const p = (hass.entities?.[id] as any)?.display_precision;
   if (typeof p === 'number') return p;
@@ -156,7 +162,7 @@ export function buildItem(hass: HomeAssistant, row: EntityRow, key: string, cfg:
         value = String(Math.max(1, Math.round(level * 100)));
         unit = '%';
         if (a.color_mode === 'color_temp' && a.color_temp_kelvin) sub = `${Math.round(a.color_temp_kelvin / 50) * 50} K`;
-        else if (Array.isArray(a.hs_color) && a.color_mode && a.color_mode !== 'brightness' && a.color_mode !== 'onoff') sub = hueName(a.hs_color[0], t);
+        else sub = litHue(so, t) || sub;
         heat = 0.35 + level * 0.6;
       } else heat = 0.06;
       break;
@@ -311,24 +317,15 @@ export function buildItem(hass: HomeAssistant, row: EntityRow, key: string, cfg:
     case 'last_changed': sub = so?.last_changed ? relTime(so.last_changed, lang, short) : ''; break;
   }
   if (kind === 'image') value = '';
-  // secondary_info: the user's own choice of what the line shows, in their order
-  const secList0 = row.secondary_info ?? (row.secondary ? undefined : cfg.secondary_info);
-  // a word lifted as the main value is not repeated on the line under the name; where the big value is something else
-  // (a light's brightness, a climate's temperature) the state stays, and the big value itself is left out below as always
-  const vst = row.value_style ?? cfg.value_style;
-  const stateIsMain = vst === 'hero' && (row.show_value ?? cfg.show_value) !== false && (!['light', 'toggle', 'fan', 'cover', 'media', 'scene', 'image', 'climate', 'number', 'battery', 'humidifier', 'timer', 'date'].includes(kind)
-    // a switch, light or fan lifts its state word only when hero is chosen on the entity (see ownHeroWord in render/item)
-    || (row.value_style === 'hero' && ['light', 'toggle', 'fan'].includes(kind) && !unit));
-  const secList = Array.isArray(secList0) && stateIsMain ? secList0.filter((x: string) => x !== 'state') : secList0;
-  const subSkip = unit || kind === 'light' || kind === 'fan' || kind === 'toggle' ? `${value}${unit}` : undefined;
-  const secLine = secondaryLine(hass, id, so, secList, row.secondary_attribute ?? cfg.secondary_attribute, lang, subSkip, row.secondary_entity ?? cfg.secondary_entity, short);
-  // the whole line too: where the item shows its value nowhere else (a switch's state beside its toggle), nothing is left out
-  const subFull = secLine && subSkip ? secondaryLine(hass, id, so, secList, row.secondary_attribute ?? cfg.secondary_attribute, lang, undefined, row.secondary_entity ?? cfg.secondary_entity, short) : undefined;
+  // secondary_info: the user's own choice of what the line shows, in their order. All of it is shown, also what the item says beside it;
+  // only the card's own line leaves out what would be said twice
+  const secList = row.secondary_info ?? (row.secondary ? undefined : cfg.secondary_info);
+  const secLine = secondaryLine(hass, id, so, secList, row.secondary_attribute ?? cfg.secondary_attribute, lang, row.secondary_entity ?? cfg.secondary_entity, short);
   if (secLine) sub = secLine.join(' · ');
   if (unavailable) { value = t('unavailable'); unit = ''; }
 
   return {
-    key, id, row, byRoom, so, domain, kind, name, icon: row.icon, subCustom: !!secLine, subFull, subSkip,
+    key, id, row, byRoom, so, domain, kind, name, icon: row.icon, subCustom: !!secLine,
     value, unit, sub, active: active && !unavailable, unavailable, level, num, color, heat: clamp01(heat), attention,
     // a scene is never on, so its own colour is always on its icon
     ...(kind === 'scene' && row.color && state !== 'unavailable' ? { iconColor: cssColor(row.color) } : {}),

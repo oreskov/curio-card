@@ -4,10 +4,11 @@ import { LitElement, html, nothing, css, unsafeCSS, type TemplateResult } from '
 import type { Customize, EntityOverrides, CustomButton, TitleButton, CardConfig, Condition, EntityRow, HomeAssistant, Rule, SectionRow, ColorRule, GroupRule, GroupLook, ThemeId, LayoutId } from '../types';
 import { SECONDARY, SECONDARY_FOR, deviceStatus } from '../engine/secondary';
 import { translator, fill, type Translator } from '../i18n';
-import { FIELDS, OPERATORS, FIELD_BY_ID, OPERATOR_BY_ID, createFilterEngine, createRequire, cleanRules, splitList, condComplete, condMatches, areaName, parseFor, formatFor, resolveTarget, toNum } from '../engine/filter';
+import { FIELDS, OPERATORS, FIELD_BY_ID, OPERATOR_BY_ID, createFilterEngine, createRequire, cleanRules, splitList, condComplete, condMatches, areaName, parseFor, formatFor, resolveTarget } from '../engine/filter';
 import { keepPixels } from '../pixels';
 import { cssColor, HA_COLOR_NAMES } from '../engine/color';
-import { opsFor, isList, rawValue, valueTokens, oddOf, skipped, targetsOf, targetCount, isWild, stateWord, regWord, scopeOf, wildCount, forWords, FOR_PRESETS, dcWord, attrWord } from './sentence';
+import { isId, swapEntity } from './swap';
+import { aimAt, opsFor, isList, rawValue, valueTokens, oddOf, skipped, targetsOf, targetCount, isWild, stateWord, regWord, scopeOf, wildCount, forWords, FOR_PRESETS, dcWord, attrWord } from './sentence';
 import { RECIPES, RECIPE_CATS } from './recipes';
 import { leftovers } from './leftovers';
 import { MODES as AL_MODES, AI as AL_ICON } from '../render/alarm';
@@ -17,15 +18,22 @@ import { isSeparator, lessMotion, tryInner, SEP_KEYS, type SeparatorConfig } fro
 import { ranOn } from '../runs';
 import { sayReveal } from '../engine/action';
 import { isWelcome, WEL_KEYS, type WelcomeConfig } from '../welcome-data';
-import { AS } from '../viewer';
-import { both } from './viewers';
+import { AS, sees } from '../viewer';
+import { asNow, both, seeAs } from './viewers';
 import { stay } from './stay';
+import { within } from '../arrange';
+import { flick, keyPress } from './flick';
+import { FRAME_KEYS, heldIn, isFrame, type Held } from '../frame';
+import { cardsCss, cardsPage, type CardsState } from './cards-editor';
 import { alone, cardUsers, cardWho, forPerson, peopleCss, peopleTop, whoField, whoMark, withWho, type PeopleHost } from './card-people';
+import { coverAuto, COVERS, filled } from '../render/cover';
 import { CARD_MINE, GROUP_BTN, limited, PARTS, SEEK, dropWho, whoSet } from '../personal-card';
 import { whoText, type User } from './viewers';
 import type { Who } from '../types';
 import { cardKind, switchKind, type CardKind, type Stash } from './kinds';
-import { buttonGone, boardItem, welcomePage, welEdCss, type WelState } from './welcome-editor';
+import { buttonGone, boardItem, welcomePage, welEdCss, type WelHost, type WelState } from './welcome-editor';
+import { messagesPage } from './messages-editor';
+import { isMessages, MSG_KEYS, SHOW } from '../messages-data';
 import { laneBoard, placed } from './lanes';
 import { separatorPage, separatorWho, sepCss, sepFor, type SepHost } from './separator-editor';
 import { separatorRecipes, sepRecipeCss, type SepRecipe, type SepRecipeState } from './separator-recipes';
@@ -53,8 +61,8 @@ import { barStyle } from '../render/meter';
 import { fieldText, hassWordsReady, loadHassWords, domainName, domIcon, optText, svcText } from './pickers';
 import { THING_ICON } from './rich';
 import { fieldCss, fieldInput, thingChips } from './fields';
-import { loadViews, namedOf, pageName } from './pages';
-import { sameName, type RevealAct, type Reveal } from '../reveal';
+import { leadsTo, loadViews, namedOf, pageName } from './pages';
+import { fullName, idOf, joinNamed, outersFor, sameName, type RevealAct, type Reveal } from '../reveal';
 import { labelsOf, loadLabels } from './labels';
 import { asState, homeOf, secretAttr, suggest } from './suggest';
 import { fold, rank, type Hay } from './search';
@@ -72,6 +80,8 @@ const DEFAULTS: Record<string, unknown> = {
   card_opacity: 100, hide_border: false, hide_shadow: false, card_radius: -1, title_size: 'm', title_align: 'left', show_summary: true,
   size: 'm', item_style: 'theme', button_names: 'auto', align: 'stretch', text_align: 'auto', show_name: true, group_count: true, group_collapsible: true, group_closed: false,
 };
+/** how many names already in use are offered at first */
+const RV_NAMES = 8;
 const ON_OFF = ['light', 'switch', 'fan', 'input_boolean', 'siren', 'humidifier', 'group', 'cover', 'valve', 'lock', 'media_player', 'climate', 'automation'];
 /** how a suggestion is shown: its name, what is really stored, a picture and where it belongs */
 interface Sugg { name: string; sub?: string; icon?: string; so?: HassEntity; tag?: string }
@@ -80,6 +90,8 @@ const FIELD_ICON: Record<string, string> = { state: 'mdi:circle-slice-8', domain
 const CONTENT_KEYS = ['entities', 'filter', 'for', 'not_for'];
 /** what a reset of the look leaves alone */
 const WEL_CONTENT = ['mode', 'for', 'not_for', 'blocks', 'weather', 'temperature', 'lights'];
+const FRAME_CONTENT = ['mode', 'cards', 'for', 'not_for'];
+const MSG_CONTENT = ['mode', 'messages', 'for', 'not_for'];
 const SEP_CONTENT = ['mode', 'style', 'title', 'subtitle', 'icon', 'source', 'values', 'level_entity', 'level_min', 'level_max', 'buttons', 'for', 'not_for'];
 /** Home Assistant makes a new editor when the person looks at the YAML and comes back. The settings put aside by a switch
     between card, separator and welcome are found again as long as the card is the one that was left */
@@ -123,8 +135,8 @@ const NAMED = new Set(['brightness', 'kelvin', 'color', 'cover_position', 'cover
 /** the icon in front of each folding group's title */
 const BLK_ICON: Record<string, string> = {
   base: 'mdi:palette-outline', title: 'mdi:format-title', items: 'mdi:view-grid-outline', colors: 'mdi:invert-colors', groups: 'mdi:layers-outline', 'card-who': 'mdi:account-eye-outline', reveal: 'mdi:eye-outline',
-  'sep-title': 'mdi:format-title', 'sep-meter': 'mdi:gauge', 'sep-line': 'mdi:vector-line', 'sep-buttons': 'mdi:gesture-tap-button', 'sep-motion': 'mdi:motion-outline', 'sep-space': 'mdi:arrow-expand-vertical', 'sep-who': 'mdi:account-eye-outline',
-  'wel-sky': 'mdi:weather-partly-cloudy', 'wel-look': 'mdi:palette-outline', 'wel-more': 'mdi:home-lightbulb-outline', 'wel-who': 'mdi:account-eye-outline',
+  'sep-title': 'mdi:format-title', 'sep-meter': 'mdi:gauge', 'sep-line': 'mdi:vector-line', 'sep-buttons': 'mdi:gesture-tap-button', 'sep-tap': 'mdi:gesture-tap', 'sep-motion': 'mdi:motion-outline', 'sep-space': 'mdi:arrow-expand-vertical', 'sep-who': 'mdi:account-eye-outline',
+  'wel-sky': 'mdi:weather-partly-cloudy', 'wel-look': 'mdi:palette-outline', 'wel-more': 'mdi:home-lightbulb-outline', 'wel-who': 'mdi:account-eye-outline', 'msg-look': 'mdi:palette-outline',
 };
 /** kinds whose main value is a word, which a tile already keeps under the name */
 const WORDS: string[] = ['alarm', 'person', 'text', 'vacuum', 'binary', 'lock'];
@@ -141,7 +153,7 @@ const CTL_ICON: Record<string, unknown> = { brightness: I.sun, kelvin: I.thermo,
 const BLOCK_KEYS: Record<string, string[]> = {
   base: ['theme', 'scheme', 'layout', 'density', 'size'],
   title: ['title', 'title_size', 'title_align', 'title_style', 'title_accent', 'title_decoration', 'title_animation', 'title_animate_when', 'title_speed', 'title_color', 'show_summary', 'summary_color', 'summary_text', 'summary_text_one', 'summary_size', 'summary_tap', 'title_buttons', 'title_buttons_pos'],
-  items: ['item_fill', 'item_border', 'item_radius', 'item_style', 'item_glow', 'icon_size', 'button_size', 'show_icon', 'icon_position', 'icon_style', 'show_name', 'name_mode', 'name_hide_device', 'long_text', 'show_state', 'show_value', 'value_style', 'value_color', 'value_scale', 'level_bar', 'image_height', 'image_fit', 'secondary_info', 'secondary_attribute', 'secondary_color', 'show_toggle', 'show_graph', 'media_compact', 'media_time', 'media_skip', 'align', 'text_align', 'buttons_align', 'wide_items', 'columns', 'item_width'],
+  items: ['item_fill', 'item_border', 'item_radius', 'item_style', 'item_glow', 'icon_size', 'button_size', 'show_icon', 'icon_position', 'icon_style', 'show_name', 'name_mode', 'name_hide_device', 'long_text', 'show_state', 'show_value', 'value_style', 'value_color', 'value_scale', 'level_bar', 'image_height', 'image_fit', 'secondary_info', 'secondary_attribute', 'secondary_color', 'show_toggle', 'show_graph', 'media_compact', 'media_time', 'media_skip', 'media_cover', 'align', 'text_align', 'buttons_align', 'wide_items', 'columns', 'item_width'],
   colors: ['indicator', 'indicator_position', 'bubble_text', 'stripe_shape', 'stripe_gap', 'color_mode', 'color', 'color_rules'],
   groups: ['group_by', 'group_rules', 'group_order', 'group_look', 'group_rest_label', 'group_rest_show', 'group_count', 'group_collapsible', 'group_closed', 'group_size', 'group_align', 'group_style', 'line_theme', 'line_motion', 'line_motion_speed', 'line_motion_strength', 'group_color', 'card_background', 'card_opacity', 'card_radius', 'hide_border', 'hide_shadow'],
 };
@@ -162,7 +174,7 @@ function prune(cfg: CardConfig): CardConfig {
     if (k === 'type') continue;
     if (k in DEFAULTS && JSON.stringify(out[k]) === JSON.stringify(DEFAULTS[k])) delete out[k];
     // an empty controls is from version 1, and stays until the box has asked what it shall do
-    else if (isEmpty(out[k]) && k !== 'entities' && k !== 'blocks' && k !== 'controls') delete out[k];
+    else if (isEmpty(out[k]) && k !== 'entities' && k !== 'blocks' && k !== 'controls' && !(k === 'cards' && out[k])) delete out[k];
   }
   if (out.filter) {
     const f: any = {};
@@ -188,9 +200,11 @@ async function loadHaComponents() {
 }
 
 export class CurioCardEditor extends LitElement {
-  static properties = { hass: { attribute: false }, _config: { state: true }, _sepR: { state: true }, _step: { state: true }, _src: { state: true }, _showChanged: { state: true }, _haReady: { state: true }, _open: { state: true }, _q: { state: true }, _ci: { state: true }, _openRow: { state: true }, _openBtn: { state: true }, _fd: { state: true }, _czTo: { state: true }, _czNew: { state: true }, _copied: { state: true }, _blocks: { state: true }, _cp: { state: true }, _blTab: { state: true }, _blSel: { state: true }, _blAdd: { state: true }, _grpSel: { state: true }, _rcpOpen: { state: true }, _undo: { state: true }, _oldOpen: { state: true }, _cleanUndo: { state: true }, _editVal: { state: true }, _rawVals: { state: true }, _crPick: { state: true } };
+  static properties = { hass: { attribute: false }, lovelace: { attribute: false }, _config: { state: true }, _sepR: { state: true }, _step: { state: true }, _src: { state: true }, _showChanged: { state: true }, _haReady: { state: true }, _open: { state: true }, _q: { state: true }, _ci: { state: true }, _openRow: { state: true }, _openBtn: { state: true }, _openCz: { state: true }, _fd: { state: true }, _czTo: { state: true }, _czNew: { state: true }, _copied: { state: true }, _blocks: { state: true }, _cp: { state: true }, _blTab: { state: true }, _blSel: { state: true }, _blAdd: { state: true }, _grpSel: { state: true }, _rcpOpen: { state: true }, _undo: { state: true }, _oldOpen: { state: true }, _cleanUndo: { state: true }, _swapped: { state: true }, _editVal: { state: true }, _rawVals: { state: true }, _crPick: { state: true } };
 
   hass?: HomeAssistant;
+  /** the dashboard the card is on. Home Assistant gives it, and the editors of the cards in a frame ask for it */
+  lovelace?: unknown;
   private _config?: CardConfig;
   private _step: Step = 'content';
   private _src: 'pick' | 'rule' = 'pick';
@@ -243,6 +257,8 @@ export class CurioCardEditor extends LitElement {
   private _copied: string | null = null;
   private _unclip?: () => void;
   private _openBtn: string | null = null;
+  /** the entry in Customise that is unfolded. Apart from the button, since an entry has buttons of its own */
+  private _openCz: string | null = null;
   private _closeMenu = () => { if (this._open) this._open = null; };
   // Escape closes only the open menu: Home Assistant's dialog stays open, and focus goes back to the menu's button
   private _escMenu = (e: KeyboardEvent) => { if (e.key === 'Escape' && this._open) { e.preventDefault(); e.stopPropagation(); this._shut(true); } };
@@ -261,8 +277,11 @@ export class CurioCardEditor extends LitElement {
   private _ran = () => this.requestUpdate();
   private _stay = (e: Event) => stay(e, this.renderRoot, () => this.updateComplete);
   private _pxOff?: () => void;
+  /** the editor of a Curio card in a frame, inside the frame's own */
+  private _inner = false;
   connectedCallback() {
     super.connectedCallback();
+    this._inner = within(this, 'curio-card-editor');
     this._pxOff = keepPixels(this);
     document.addEventListener('click', this._closeMenu);
     this.addEventListener('click', this._stay, true);
@@ -275,11 +294,11 @@ export class CurioCardEditor extends LitElement {
     super.disconnectedCallback();
     document.removeEventListener('click', this._closeMenu);
     this.removeEventListener('keydown', this._escMenu);
-    this._unclip?.(); this._pxOff?.(); ranOn.delete(this._ran);
+    this._unclip?.(); this._pxOff?.(); ranOn.delete(this._ran); SHOW.set();
     this._menuWatch?.(); this._menuWatch = undefined;
     clearInterval(this._sepBeat); this._sepBeat = undefined;
     // the next time the editor opens, the preview shows the card as the person sees it
-    AS.set(null);
+    if (!this._inner) AS.set(null);
   }
 
   /* ---------------- dropdowns ----------------
@@ -336,6 +355,14 @@ export class CurioCardEditor extends LitElement {
     this._open = null;
   }
 
+  /** a word in a rule becomes the field it is written in. all: what stands there is marked, so typing replaces it */
+  private _typeIn(e: Event, id: string, all = false) {
+    // the press stops here, or the editor's own click would close the list as it opens
+    e.stopPropagation();
+    this._editVal = id;
+    this.updateComplete.then(() => { const i = this.renderRoot.querySelector<HTMLInputElement>(`input[data-id="${CSS.escape(id)}"]`); i?.focus(); if (all) i?.select(); });
+  }
+
   /** a text field that suggests values from the house while you type */
   private _combo(id: string, value: string, from: string[] | (() => { list: string[]; rest: string[] }), set: (v: string) => void, placeholder: string, cls = 'tok in', about?: (v: string) => Sugg) {
     const open = this._open === id;
@@ -349,9 +376,10 @@ export class CurioCardEditor extends LitElement {
     const full = !open ? [] : q && q !== value ? [...find(near), ...find(rest)] : near.length ? near : rest;
     const list = full.slice(0, 60);
     const hi = open && this._ci < list.length ? this._ci : -1;
-    const take = (v: string) => { this._open = null; this._ci = -1; set(v); };
+    // the search word is taken out first: Chrome says "change" when the field goes, and it would be saved over the choice
+    const take = (v: string, i: HTMLInputElement) => { this._open = null; this._ci = -1; i.value = value; set(v); };
     return html`<span class="dd ${open ? 'open' : ''}">
-      <input class=${cls} .value=${value} placeholder=${placeholder} autocomplete="off" role="combobox" aria-expanded=${open && list.length ? 'true' : 'false'}
+      <input class=${cls} data-id=${id} .value=${value} placeholder=${placeholder} autocomplete="off" role="combobox" aria-expanded=${open && list.length ? 'true' : 'false'}
         @click=${(e: Event) => { e.stopPropagation(); if (!open) { this._q = (e.target as HTMLInputElement).value; this._ci = -1; this._open = id; } }}
         @focus=${(e: Event) => { this._q = (e.target as HTMLInputElement).value; this._ci = -1; this._open = id; }}
         @input=${(e: Event) => { this._q = (e.target as HTMLInputElement).value; this._ci = -1; this._open = id; }}
@@ -362,16 +390,20 @@ export class CurioCardEditor extends LitElement {
             if (!open) { this._q = (e.target as HTMLInputElement).value; this._ci = -1; this._open = id; return; }
             if (n) this._ci = e.key === 'ArrowDown' ? (hi + 1) % n : hi <= 0 ? n - 1 : hi - 1;
           } else if (e.key === 'Enter') {
-            if (hi >= 0) { e.preventDefault(); const v = list[hi]; (e.target as HTMLInputElement).value = v; take(v); }
+            if (hi >= 0) { e.preventDefault(); take(list[hi], e.target as HTMLInputElement); }
             else (e.target as HTMLInputElement).blur();
           }
         }}
         @change=${(e: Event) => set((e.target as HTMLInputElement).value)}
-        @blur=${() => setTimeout(() => { if (this._open === id) this._open = null; }, 180)} />
+        @blur=${() => setTimeout(() => {
+          if (this._open === id) this._open = null;
+          // left without a new choice, it is the word again
+          if (this._editVal === id && ((this.renderRoot as ShadowRoot).activeElement as HTMLElement | null)?.dataset.id !== id) this._editVal = null;
+        }, 180)} />
       ${open && list.length ? html`<div class="menu wide" role="listbox" popover="manual" @mousedown=${(e: Event) => e.preventDefault()} @click=${(e: Event) => e.stopPropagation()}>
         ${list.map((v, i) => {
           const x = info(v); const pic = x.so || x.icon; const two = !!x.sub && x.sub !== x.name;
-          return html`<button role="option" tabindex="-1" class="${v === value ? 'on' : ''} ${two || pic || x.tag ? 'rich' : ''} ${i === hi ? 'hi' : ''}" title=${v} @click=${() => take(v)}>${x.so ? html`<ha-state-icon .hass=${this.hass} .stateObj=${x.so}></ha-state-icon>` : x.icon ? html`<ha-icon .icon=${x.icon}></ha-icon>` : nothing}<span class="mt2"><span class="mn">${x.name}</span>${two ? html`<span class="ms">${x.sub}</span>` : nothing}</span>${x.tag ? html`<span class="mtag">${x.tag}</span>` : nothing}</button>`;
+          return html`<button role="option" tabindex="-1" class="${v === value ? 'on' : ''} ${two || pic || x.tag ? 'rich' : ''} ${i === hi ? 'hi' : ''}" title=${v} @click=${(e: Event) => take(v, (e.currentTarget as HTMLElement).closest('.dd')!.querySelector('input')!)}>${x.so ? html`<ha-state-icon .hass=${this.hass} .stateObj=${x.so}></ha-state-icon>` : x.icon ? html`<ha-icon .icon=${x.icon}></ha-icon>` : nothing}<span class="mt2"><span class="mn">${x.name}</span>${two ? html`<span class="ms">${x.sub}</span>` : nothing}</span>${x.tag ? html`<span class="mtag">${x.tag}</span>` : nothing}</button>`;
         })}
         ${full.length > list.length ? html`<div class="mnote">${this.t('cb_more').replace('{n}', String(full.length - list.length))}</div>` : nothing}
       </div>` : nothing}
@@ -449,9 +481,12 @@ export class CurioCardEditor extends LitElement {
     this._config = next;
     this._undo = undefined;
     this._cleanUndo = undefined;
+    this._swapped = undefined;
     this._keep(next);
     this.dispatchEvent(new CustomEvent('config-changed', { detail: { config: next }, bubbles: true, composed: true }));
   }
+  /** the page of a frame: which of its cards is open */
+  private _frm: CardsState = {};
   private _keep(c: CardConfig) {
     const has = Object.keys(this._stash).length > 0 && Object.keys(c).length > 1;
     KEPT.cfg = has ? JSON.stringify(c) : ''; KEPT.stash = has ? this._stash : {};
@@ -510,8 +545,8 @@ export class CurioCardEditor extends LitElement {
     ${this._cleanUndo ? html`<div class="undo">${I.undo}<span>${fill(t(this._cleanUndo.n === 1 ? 'ed_old_done1' : 'ed_old_done'), this._cleanUndo.n)}</span>
       <button @click=${() => this._unclean()}>${t('ed_rcp_undo')}</button><button class="x" aria-label=${t('ed_rcp_hide')} @click=${() => (this._cleanUndo = undefined)}>${I.x}</button></div>` : nothing}
     ${this._showChanged ? html`<div class="chglist">
-      ${keys.length ? keys.map((k) => html`<span class="ck ${(isSeparator(this._config) ? SEP_KEYS : cardKind(this._config) === 'welcome' ? WEL_KEYS : KNOWN).has(k) ? '' : 'old'}"><code>${k}</code><button title=${t('ed_reset')} @click=${() => this._set({ [k]: undefined } as any)}>${I.x}</button></span>`) : html`<span class="hint">–</span>`}
-      ${keys.length ? html`<button class="ghost" @click=${() => { const keep: any = { type: this._config!.type }; for (const k of isSeparator(this._config) ? SEP_CONTENT : cardKind(this._config) === 'welcome' ? WEL_CONTENT : CONTENT_KEYS) if ((this._config as any)[k]) keep[k] = (this._config as any)[k]; this._config = keep; this._set({}); }}>${t('ed_reset_all')}</button>` : nothing}
+      ${keys.length ? keys.map((k) => html`<span class="ck ${(isSeparator(this._config) ? SEP_KEYS : cardKind(this._config) === 'welcome' ? WEL_KEYS : isFrame(this._config) ? FRAME_KEYS : isMessages(this._config) ? MSG_KEYS : KNOWN).has(k) ? '' : 'old'}"><code>${k}</code><button title=${t('ed_reset')} @click=${() => this._set({ [k]: undefined } as any)}>${I.x}</button></span>`) : html`<span class="hint">–</span>`}
+      ${keys.length ? html`<button class="ghost" @click=${() => { const keep: any = { type: this._config!.type }; for (const k of isSeparator(this._config) ? SEP_CONTENT : cardKind(this._config) === 'welcome' ? WEL_CONTENT : isFrame(this._config) ? FRAME_CONTENT : isMessages(this._config) ? MSG_CONTENT : CONTENT_KEYS) if ((this._config as any)[k]) keep[k] = (this._config as any)[k]; this._config = keep; this._set({}); }}>${t('ed_reset_all')}</button>` : nothing}
     </div>` : nothing}`;
   }
 
@@ -530,13 +565,13 @@ export class CurioCardEditor extends LitElement {
     const kept = this._stash;
     const kind = cardKind(before);
     const was = kind !== 'card';
-    if (id === 'separator' || id === 'welcome') {
+    if (id === 'separator' || id === 'welcome' || id === 'cards' || id === 'messages') {
       if (kind === id) { this._rcpOpen = false; return; }
       this._swap(switchKind(before, kept, id as CardKind), id);
       return;
     }
     const patch: any = { ...r.config };
-    // from a separator or a welcome the card's own look comes back, and a separator's title follows along
+    // from another kind of card the card's own look comes back, and a separator's title follows along
     if (was) { const s = switchKind(before, kept, 'card'); this._stash = s.stash; this._config = s.next as unknown as CardConfig; }
     if (kind === 'separator' && before.title) delete patch.title;
     else if (id !== 'own') patch.title = t('r_' + id);
@@ -568,6 +603,7 @@ export class CurioCardEditor extends LitElement {
     this._rcpOpen = id === 'back' ? undefined : false;
     this._step = 'content';
     this._oldOpen = false;
+    this._frm = {};
   }
 
   private _applySepRecipe(id: SepRecipe, patch: Partial<SeparatorConfig>, s: SepRecipeState, put: SepHost['put']) {
@@ -595,7 +631,7 @@ export class CurioCardEditor extends LitElement {
     this._keep(u.cfg);
     this._undo = undefined;
     this._rcpOpen = undefined;
-    this._sepR = {};
+    this._sepR = {}; this._frm = {};
     this._src = u.cfg.filter?.include?.length && !u.cfg.entities?.length ? 'rule' : 'pick';
     this.dispatchEvent(new CustomEvent('config-changed', { detail: { config: u.cfg }, bubbles: true, composed: true }));
   }
@@ -610,7 +646,7 @@ export class CurioCardEditor extends LitElement {
     const open = this._rcpOpen ?? !has;
     const ar = RECIPES.find((r) => r.id === active);
     const u = this._undo;
-    const undo = u && !u.id.startsWith('sr_') ? html`<div class="undo">${I.undo}<span>${u.id === 'back' ? t('ed_back_msg') : u.id === 'separator' ? t('ed_sep_msg') : u.id === 'welcome' ? t('ed_wel_msg') : fill(t('ed_rcp_undo_msg'), t('r_' + u.id))}</span>
+    const undo = u && !u.id.startsWith('sr_') ? html`<div class="undo">${I.undo}<span>${u.id === 'back' ? t('ed_back_msg') : u.id === 'separator' ? t('ed_sep_msg') : u.id === 'welcome' ? t('ed_wel_msg') : u.id === 'cards' ? t('ed_crd_msg') : u.id === 'messages' ? t('ed_msg_msg') : fill(t('ed_rcp_undo_msg'), t('r_' + u.id))}</span>
       <button @click=${() => this._undoRecipe()}>${t('ed_rcp_undo')}</button><button class="x" aria-label=${t('ed_rcp_hide')} @click=${() => (this._undo = undefined)}>${I.x}</button></div>` : nothing;
     if (!open) return html`<div class="rcpbar">
         <div class="ri" style="--rc:${ar?.color ?? 'var(--t2)'}">${ar ? html`<ha-icon .icon=${ar.icon}></ha-icon>` : I.sparkle}</div>
@@ -620,7 +656,7 @@ export class CurioCardEditor extends LitElement {
     const card = (r: (typeof RECIPES)[number]) => html`<button class="rcp ${active === r.id ? 'on' : ''}" style="--rc:${r.color}" @click=${() => this._applyRecipe(r.id)}>
         <div class="ri"><ha-icon .icon=${r.icon}></ha-icon></div><b>${t('r_' + r.id)}</b><span>${t('r_' + r.id + '_d')}</span></button>`;
     return html`<div class="rcph"><h3>${t('ed_what')}</h3>${has ? html`<button class="link" @click=${() => (this._rcpOpen = false)}>${t('ed_rcp_hide')}</button>` : nothing}</div>
-      <p class="hint">${t(kind === 'welcome' ? 'ed_what_hint_wel' : sep ? 'ed_what_hint_sep' : has ? 'ed_what_hint_has' : 'ed_what_hint')}</p>${back && (u?.id === 'separator' || u?.id === 'welcome') ? nothing : undo}
+      <p class="hint">${t(kind === 'welcome' ? 'ed_what_hint_wel' : kind === 'cards' ? 'ed_what_hint_crd' : kind === 'messages' ? 'ed_what_hint_msg' : sep ? 'ed_what_hint_sep' : has ? 'ed_what_hint_has' : 'ed_what_hint')}</p>${back && (u?.id === 'separator' || u?.id === 'welcome' || u?.id === 'cards' || u?.id === 'messages') ? nothing : undo}
       ${back ? html`<button class="rcpbar backc" @click=${() => this._swap(switchKind(this._config!, this._stash, 'card'), 'back')}><span class="ri" style="--rc:var(--acc)">${I.undo}</span><span class="rt"><b>${t('ed_back')}</b><small>${t('ed_back_d')}</small></span></button><div class="gap"></div>` : nothing}
       ${RECIPE_CATS.map((cat) => html`<div class="rcat">${t('rc_' + cat)}</div><div class="recipes">${RECIPES.filter((r) => r.cat === cat).map(card)}</div>`)}
       <div class="recipes">${RECIPES.filter((r) => r.cat === 'own').map(card)}</div>`;
@@ -786,9 +822,9 @@ export class CurioCardEditor extends LitElement {
         const own = Object.keys(e).filter((k) => k !== 'entity' && k !== 'name').length;
         return html`<div class="erow ${open ? 'open' : ''}">
           <div class="eico" style=${e.color ? `color:${e.color}` : ''}><ha-state-icon .hass=${this.hass} .stateObj=${so} .icon=${e.icon}></ha-state-icon></div>
-          <div class="einfo"><input class="txt name" .value=${e.name ?? ''} placeholder=${so?.attributes.friendly_name ?? e.entity} @change=${(ev: Event) => patch(i, { name: (ev.target as HTMLInputElement).value || undefined })} /><small>${e.entity}</small></div>${this._mark(e)}
+          <div class="einfo"><div class="ename"><input class="txt name" .value=${e.name ?? ''} placeholder=${so?.attributes.friendly_name ?? e.entity} @input=${(ev: Event) => { const f = ev.target as HTMLInputElement; (f.nextElementSibling as HTMLElement).dataset.text = f.value || f.placeholder; }} @change=${(ev: Event) => patch(i, { name: (ev.target as HTMLInputElement).value || undefined })} /><span class="epen" data-text=${e.name || (so?.attributes.friendly_name ?? e.entity)}>${I.edit}</span></div>${this._idField(i, e, rows)}</div>${this._mark(e)}
           <button class="gear ${open ? 'on' : ''}" title=${t('ed_own_settings')} @click=${() => (this._openRow = open ? null : rk)}>${I.sliders}${own ? html`<span class="badge">${own}</span>` : nothing}</button>
-          ${tools}</div>
+          ${tools}</div>${this._swapBar(i)}
           ${open ? html`${this._rowPanel(e, (p: Partial<EntityRow>) => this._setRows(rows.map((x, k) => (k === i ? this._cleanRow({ ...(x as EntityRow), ...p }) : x))))}${this._copyPanel(i, rk, rows)}` : nothing}`;
       })}
       ${this._clipBar('entity', (d: EntityRow) => this._setRows([...rows, d]))}
@@ -796,6 +832,33 @@ export class CurioCardEditor extends LitElement {
       <div class="adds"><button @click=${() => this._setRows([...rows, { type: 'section', label: '' }])}>${t('ed_add_section')}</button><button @click=${() => this._setRows([...rows, { type: 'divider' }])}>${t('ed_add_divider')}</button></div>
       ${(this._config?.group_by ?? 'none') === 'none' && rows.some((r) => !(r as EntityRow).entity) ? html`<div class="field mt"><label>${t('ed_secstyle')}<small>${t('ed_secstyle_d')}</small></label>${this._segv(this._config?.section_style ?? 'plain', [['plain', t('ed_sec_plain')], ['quiet', t('sp_quiet')], ['clear', t('sp_clear')]], (v) => this._set({ section_style: v as any }))}</div>${this._lineTheme(this._config?.section_style)}` : nothing}
     </div>`;
+  }
+
+  /** the entity's id under its name. Pressed, it is the field where another one is chosen: everything set on the row stays, and so does a name
+      that was written there. Without one the name is the new entity's own */
+  private _idField(i: number, e: EntityRow, rows: (EntityRow | SectionRow)[]) {
+    const t = this.t; const id = `row-${i}-id`; const h = this.hass;
+    if (this._editVal !== id) return html`<button class="eid" title=${t('ed_swap')} aria-label=${`${t('ed_swap')}: ${e.entity}`} @click=${(ev: Event) => this._typeIn(ev, id, true)}>${e.entity}</button>`;
+    const pick = (v: string) => {
+      const to = v.trim(); const cfg = this._config!; this._editVal = null;
+      if (to === e.entity || !isId(to)) return;
+      if (this._openRow === `${i}:${e.entity}`) this._openRow = `${i}:${to}`;
+      this._set(swapEntity(cfg, i, to, h)); this._swapped = { cfg, i, from: e.entity, to };
+    };
+    // the same type first, and those that are already on the card not at all
+    const from = () => {
+      const has = new Set(rows.map((r) => (r as EntityRow).entity)); const l = Object.keys(h?.states ?? {}).filter((x) => x === e.entity || !has.has(x)).sort();
+      const same = (x: string) => x.split('.')[0] === e.entity.split('.')[0]; return { list: l.filter(same), rest: l.filter((x) => !same(x)) };
+    };
+    return this._combo(id, e.entity, from, pick, 'light.*', 'txt eidf');
+  }
+
+  /** the row that just got another entity, and the card as it was. Any other change puts it out of reach */
+  private _swapped?: { cfg: CardConfig; i: number; from: string; to: string };
+  private _swapBar(i: number) {
+    const s = this._swapped; if (s?.i !== i) return nothing;
+    const back = () => { if (this._openRow === `${i}:${s.to}`) this._openRow = `${i}:${s.from}`; this._config = s.cfg; this._set({}); };
+    return html`<div class="undo">${I.undo}<span>${fill(this.t('ed_swapped'), s.from)}</span><button @click=${back}>${this.t('ed_rcp_undo')}</button></div>`;
   }
 
   /** which theme draws the headings and lines. Only the separator's look has a theme, so it shows with that */
@@ -929,19 +992,20 @@ export class CurioCardEditor extends LitElement {
       ${e.entity && this.hass?.states[e.entity] && (layout === 'tiles' || layout === 'grid' ? ['image', 'vacuum'] : layout === 'list' ? ['vacuum'] : []).includes(kindOf(e.entity, this.hass.states[e.entity])) ? html`<div class="field mt"><label>${t('ed_img_h')}<small>${t('ed_img_h_d')}</small></label>${this._segv(e.image_height ?? 'card', [['card', t('ov_card')], ['auto', t('ih_auto')], ['s', 'S'], ['m', 'M'], ['l', 'L']], (v) => set({ image_height: v === 'card' ? undefined : (v as any) }))}</div>
         ${(e.image_height ?? this._config?.image_height ?? 'auto') !== 'auto' ? html`<div class="field mt"><label>${t('ed_img_fit')}</label>${this._segv(e.image_fit ?? 'card', [['card', t('ov_card')], ['fit', t('if_fit')], ['fill', t('if_fill')]], (v) => set({ image_fit: v === 'card' ? undefined : (v as any) }))}</div>` : nothing}` : nothing}
       ${layout === 'tiles' && R.media ? html`${tri('media_compact', t('ed_media_compact'))}<div class="tri"><span>${t('ed_mtime')}</span>${this._segv(e.media_time ?? 'card', [['card', t('ov_card')], ...this._mtimes()], (x) => set({ media_time: x === 'card' ? undefined : x as any }))}</div>` : nothing}
+      ${layout !== 'chips' && R.media ? html`<div class="tri"><span>${t('ed_mcover')}</span>${this._segv(e.media_cover ?? 'card', [['card', t('ov_card')], ...this._mcovers()], (x) => set({ media_cover: x === 'card' ? undefined : x as any }))}</div>` : nothing}
 ` : nothing}
       ${on('ctl') ? html`${(layout === 'tiles' || layout === 'list') && R.media && e.show_controls !== false && this._hasVideo(e.entity && this.hass?.states[e.entity] ? [e.entity] : undefined) ? html`<div class="tri"><span>${t('ed_mskip')}</span>${this._segv(e.media_skip ?? 'card', [['card', t('ov_card')], ...this._mskips()], (x) => set({ media_skip: x === 'card' ? undefined : x as any }))}</div>` : nothing}
       ${R.select && (e.show_controls ?? this._config?.show_controls) !== false ? html`<div class="tri"><span>${t('ed_selstyle')}</span>${this._segv(e.select_style ?? 'card', [['card', t('ov_card')], ...this._selstyles()], (x) => set({ select_style: x === 'card' ? undefined : x as any }))}</div>` : nothing}` : nothing}
       ${on('shows') ? html`<div class="field mt"><label>${t('ed_indicator')}</label>${this._dd(`${key}-ind`, e.indicator ?? 'card', [['card', t('ov_card')], ...this._inds(e.indicator).map((k) => [k, t('ind_' + k)] as [string, string])], (v) => set({ indicator: v === 'card' ? undefined : v as any }), 'tok')}</div>` : nothing}
       ${on('line') ? (() => { const legacy = e.secondary && e.secondary !== 'auto' ? (e.secondary === 'none' ? 'none' : [e.secondary]) : undefined;
-        return this._secPicker(e.secondary_info ?? legacy, (v) => set({ secondary_info: v, secondary: undefined }), e.secondary_attribute, (v) => set({ secondary_attribute: v }), e.entity ?? '', t('ov_card'), e.secondary_entity, (v) => set({ secondary_entity: v })); })() : nothing}
+        return this._secPicker(key, e.secondary_info ?? legacy, (v) => set({ secondary_info: v, secondary: undefined }), e.secondary_attribute, (v) => set({ secondary_attribute: v }), e.entity ?? '', t('ov_card'), e.secondary_entity, (v) => set({ secondary_entity: v })); })() : nothing}
       ${on('line') && this._hasLine(e) ? this._lineColor(e.secondary_color, (v) => set({ secondary_color: v }), !!this._config?.secondary_color) : nothing}
       ${layout === 'chips' || !on('shows') ? nothing : html`<div class="field mt"><label>${t('ed_text_align')}</label>${this._segv(e.text_align ?? 'card', [['card', t('ov_card')], ['left', t('al_left')], ['center', t('al_center')], ['right', t('al_right')]], (v) => set({ text_align: v === 'card' ? undefined : v }))}</div>`}
       ${R.align && on('btn') ? html`<div class="field mt"><label>${t('ed_btn_align')}</label>${this._segv(e.buttons_align ?? 'card', [['card', t('ov_card')], ['left', t('al_left')], ['center', t('al_center')], ['right', t('al_right')], ...(R.inline || e.buttons_align === 'inline' ? [['inline', t('ba_inline')]] as [string, string][] : [])], (v) => set({ buttons_align: v === 'card' ? undefined : v as any }))}</div>` : nothing}
-      ${(layout === 'tiles' || layout === 'grid') && on('shows') ? html`<div class="tgl" @click=${() => set({ wide: e.wide ? undefined : true })}><div>${t('ov_wide')}<small>${t('ov_wide_d')}</small></div><span class="sw ${e.wide ? 'on' : ''}"></span></div>` : nothing}
+      ${(layout === 'tiles' || layout === 'grid') && on('shows') ? flick(t('ov_wide'), t('ov_wide_d'), !!e.wide, (v) => set({ wide: v || undefined })) : nothing}
 
       ${on('taps') ? html`${head(t('ed_tap_title'))}
-      ${this._actions(e, (v) => set(v), ['tap_action', 'hold_action', 'double_tap_action', 'icon_tap_action', 'icon_hold_action', 'icon_double_tap_action'], e.entity && !e.entity.includes('*') && !e.entity.includes(',') ? e.entity : undefined)}` : nothing}
+      ${this._actions(key, e, (v) => set(v), ['tap_action', 'hold_action', 'double_tap_action', 'icon_tap_action', 'icon_hold_action', 'icon_double_tap_action'], e.entity && !e.entity.includes('*') && !e.entity.includes(',') ? e.entity : undefined)}` : nothing}
 
       ${on('btn') ? html`${head(t('ed_buttons'))}
       <div class="field">${this._segv(btnMode, [['card', t('eb_card')], ['own', t('eb_own')], ['none', t('eb_none')]], (v) =>
@@ -972,7 +1036,7 @@ export class CurioCardEditor extends LitElement {
   }
 
   /** secondary_info: tap the parts in the order they should stand, tap again to take one away */
-  private _secPicker(cur: string[] | string | undefined, set: (v: string[] | string | undefined) => void, attr: string | undefined, setAttr: (v: string | undefined) => void, entity?: string, inherit?: string, other?: string, setOther?: (v: string | undefined) => void) {
+  private _secPicker(at: string, cur: string[] | string | undefined, set: (v: string[] | string | undefined) => void, attr: string | undefined, setAttr: (v: string | undefined) => void, entity?: string, inherit?: string, other?: string, setOther?: (v: string | undefined) => void) {
     const t = this.t;
     const kinds: Set<string> = entity && this.hass?.states[entity] ? new Set([kindOf(entity, this.hass.states[entity])]) : this._kinds();
     const list = cur === undefined ? undefined : Array.isArray(cur) ? cur : [cur];
@@ -990,7 +1054,7 @@ export class CurioCardEditor extends LitElement {
         ${opts.map((k) => { const i = sel.indexOf(k); return html`<button class="sp ${i >= 0 ? 'on' : ''}" @click=${() => tap(k)}>${i >= 0 ? html`<i>${i + 1}</i>` : nothing}${t('sec_' + k)}</button>`; })}
       </div>
       ${sel.includes('entity') && setOther ? html`<div class="mt"><curio-entity-pick .hass=${this.hass} .value=${other ?? ''} .placeholder=${t('sec_entity_pick')} clearable @value-changed=${(e: CustomEvent) => { e.stopPropagation(); setOther(e.detail?.value || undefined); }}></curio-entity-pick></div>` : nothing}
-      ${sel.includes('attribute') ? html`<div class="mt">${this._combo(`sec-attr-${entity || 'card'}`, attr ?? '', entity && this.hass?.states[entity] ? Object.keys(this.hass.states[entity].attributes) : () => suggest({ field: 'attribute', operator: 'is', value: '' }, [], this.hass, undefined, 'attributes'), (v) => setAttr(v || undefined), t('ed_attr'), 'tok in', (v) => this._attrAbout(v, entity && this.hass?.states[entity] ? [this.hass.states[entity]] : []))}</div>` : nothing}
+      ${sel.includes('attribute') ? html`<div class="mt">${this._combo(`${at}-sec-attr`, attr ?? '', entity && this.hass?.states[entity] ? Object.keys(this.hass.states[entity].attributes) : () => suggest({ field: 'attribute', operator: 'is', value: '' }, [], this.hass, undefined, 'attributes'), (v) => setAttr(v || undefined), t('ed_attr'), 'tok in', (v) => this._attrAbout(v, entity && this.hass?.states[entity] ? [this.hass.states[entity]] : []))}</div>` : nothing}
     </div>`;
   }
 
@@ -998,7 +1062,7 @@ export class CurioCardEditor extends LitElement {
   private _hasCtl(ek: Set<string> | undefined, layout: string, id?: string) {
     if (!ek) return true;
     const k = [...ek][0];
-    if (layout === 'grid' || layout === 'chips') return k === 'select' || k === 'alarm';
+    if (layout === 'grid' || layout === 'chips') return k === 'select' || k === 'alarm' || (k === 'media' && this._groups(id));
     if (k === 'number') return !id || SETTABLE.test(id);
     return ['light', 'fan', 'cover', 'climate', 'media', 'vacuum', 'lock', 'alarm', 'select', 'number', 'timer', 'humidifier', 'update', 'date'].includes(k);
   }
@@ -1119,7 +1183,9 @@ export class CurioCardEditor extends LitElement {
     // numbers: only number and input_number can be set; a sensor can't
     const settable = () => this._allIds().some((id) => SETTABLE.test(id));
     const lay = this._config?.layout ?? 'tiles';
-    const groups = CONTROL_GROUPS.map(([k, cs]) => [k, cs.filter((c) => ctlFits(c, lay))] as [Kind, ControlId[]]).filter(([k, cs]) => cs.length > 0 && kinds.has(k) && (k !== 'number' || settable()));
+    const grouping = kinds.has('media') && this._groups(row ? (row.e as EntityRow).entity ?? '*' : undefined);
+    const gb = grouping ? this._groupBtn(row) : null;
+    const groups = CONTROL_GROUPS.map(([k, cs]) => [k, cs.filter((c) => ctlFits(c, lay))] as [Kind, ControlId[]]).filter(([k, cs]) => (cs.length > 0 || (k === 'media' && grouping)) && kinds.has(k) && (k !== 'number' || settable()));
     if (!groups.length) return row ? nothing : this._ctlWho([]); // the whole group, also what this layout has no room for
     const grp = (c: ControlId) => CONTROL_GROUPS.find(([, x]) => x.includes(c))![1];
     // a list only limits the types it names
@@ -1137,11 +1203,48 @@ export class CurioCardEditor extends LitElement {
     return html`<div class="ctlp">
       ${inherit ? html`<p class="hint">${inherit}</p>` : nothing}
       ${groups.map(([k, cs]) => html`<div class="ctlg"><span>${t('k_' + k)}</span><div class="cur-o">
-        ${cs.filter(has).map((c) => html`<button class=${on(c) ? 'on' : ''} @click=${() => toggle(c)}>${on(c) ? I.check : I.plus}${t('c_' + c)}</button>`)}</div></div>`)}
+        ${cs.filter(has).map((c) => html`<button class=${on(c) ? 'on' : ''} @click=${() => toggle(c)}>${on(c) ? I.check : I.plus}${t('c_' + c)}</button>`)}
+        ${k === 'media' && gb ? html`<button class=${gb.look.hidden ? '' : 'on'} @click=${() => gb.set({ hidden: !gb.look.hidden })}>${gb.look.hidden ? I.plus : I.check}${t('c_media_group')}</button>` : nothing}</div></div>`)}
+      ${gb && !gb.look.hidden ? this._groupPlace(gb, row) : nothing}
       ${list ? html`<button class="ghost" @click=${() => set(undefined)}>${t('ctl_reset')}</button>` : nothing}
-      <p class="hint">${kinds.has('alarm') && kinds.size === 1 ? t('ctl_alarm') : t('ctl_hint')}</p>
+      ${groups.some(([, cs]) => cs.length) ? html`<p class="hint">${kinds.has('alarm') && kinds.size === 1 ? t('ctl_alarm') : t('ctl_hint')}</p>` : nothing}
       ${this._ctlWho(groups.map(([k, cs]) => [k, cs.filter((c) => has(c) && on(c))]), row)}
     </div>`;
+  }
+
+  /** is there a player here that can play along with others? id: this one alone. A pattern can be about anything */
+  private _groups(id?: string) {
+    if (this._config?.layout === 'chips') return false;
+    const one = id !== undefined && this.hass?.states[id];
+    if (id !== undefined && !one) return true;
+    return (one ? [one] : this._allIds().map((x) => this.hass?.states[x])).some((so) => !!so && dom(so) === 'media_player' && !!(feat(so) & PART_FEAT[GROUP_BTN]));
+  }
+  /** the look of the button that groups speakers, for the card or one entity, and a way to change it */
+  private _groupBtn(row?: { e: EntityOverrides; set: (p: Partial<EntityOverrides>) => void; inh?: EntityOverrides }) {
+    const cc = this._config!; const all = looksOf(cc, {}, 'media')[GROUP_BTN] ?? {};
+    const mine = row?.e.button_look ?? row?.inh?.button_look;
+    const look: ButtonLook = mine?.[GROUP_BTN] ?? all;
+    const set = (p: Partial<ButtonLook>) => {
+      const n: ButtonLook = { ...look, ...p };
+      // what is as usual isn't written, unless the card has it otherwise and this is one entity
+      if (!n.hidden && !(row && all.hidden)) delete n.hidden;
+      if (n.place === 'beside' && !(row && all.place)) delete n.place;
+      const same = JSON.stringify(Object.entries(n).sort()) === JSON.stringify(row ? Object.entries(all).sort() : []);
+      const l = { ...(row ? mine : cc.button_look?.media) }; if (same) delete l[GROUP_BTN]; else l[GROUP_BTN] = n;
+      const left = Object.keys(l).length ? l : undefined;
+      if (row) return row.set({ button_look: left });
+      const looks = { ...cc.button_look }; if (left) looks.media = left; else delete looks.media;
+      this._set({ button_look: Object.keys(looks).length ? looks : undefined });
+    };
+    return { look, set };
+  }
+  /** where it stands: on a list row among the player's buttons, in the grid among the own ones. A tile has it in its corner */
+  private _groupPlace(gb: { look: ButtonLook; set: (p: Partial<ButtonLook>) => void }, row?: { e: EntityOverrides }) {
+    const t = this.t; const lay = this._config?.layout; const at = gb.look.place ?? 'beside';
+    const ids = row ? [(row.e as EntityRow).entity ?? ''] : this._allIds();
+    if (lay !== 'list' && !(lay === 'grid' && ids.some((id) => this._groups(id) && this._pieces(id, { ...this._effOf(id), entity: id } as EntityRow).some((p) => /^(btn|dev):/.test(p.k))))) return nothing;
+    const l: [NonNullable<ButtonLook['place']>, string][] = lay === 'list' ? [['start', t('gp_start')], ['beside', t('gp_beside')], ['end', t('gp_end')]] : [['start', t('gp_first')], ['beside', t('gp_last')]];
+    return html`<div class="field mt"><label>${t('gp_title')}</label>${this._segv(lay === 'grid' && at === 'end' ? 'beside' : at, l, (v) => gb.set({ place: v as ButtonLook['place'] }))}</div>`;
   }
 
   /** who sees each of the device's own controls. On the card it goes for every entity of the type, else for this entity */
@@ -1197,8 +1300,8 @@ export class CurioCardEditor extends LitElement {
     const states = ids.map((id) => this.hass?.states[id]).filter((x): x is HassEntity => !!x);
     // a group of buttons is followed by its single buttons, the ones something here has. A pattern can be about anything
     const has = (k: Kind, p: string) => !states.length || states.some((so) => kindOf(so.entity_id, so) === k && (!PART_FEAT[p] || feat(so) & PART_FEAT[p]));
-    // the button for grouping speakers is on the player itself, and only tiles have room for it
-    const byItself = (k: Kind) => (k === 'media' && (cc.layout ?? 'tiles') === 'tiles' && has(k, GROUP_BTN) ? [GROUP_BTN] : []);
+    // the button for grouping speakers belongs to no group of buttons
+    const byItself = (k: Kind) => (k === 'media' && cc.layout !== 'chips' && has(k, GROUP_BTN) && !at(k, GROUP_BTN).hidden ? [GROUP_BTN] : []);
     const list = groups.flatMap(([k, cs]) => [...cs, ...byItself(k), ...(k === groups[0][0] ? row?.more ?? [] : []), ...(roles?.get(k)?.keys() ?? [])].map((c) => ({ k, c, id: `${pre}${k}:${c}` })));
     // a type without controls of its own, or with them turned off, can still have its device's buttons
     for (const [k, m] of roles ?? []) if (!groups.some(([g]) => g === k)) for (const c of m.keys()) list.push({ k, c, id: `${pre}${k}:${c}` });
@@ -1252,8 +1355,15 @@ export class CurioCardEditor extends LitElement {
   private _cust(next: Customize[]) {
     // the open entry stays open when others come and go
     const list = (this._config?.customize ?? []) as Customize[];
-    const m = /^cz-(\d+)$/.exec(this._openBtn ?? '');
-    if (m) { const c = list[Number(m[1])]; const at = next.indexOf(c); if (at >= 0) { if (this._czTo === this._openBtn) this._czTo = `cz-${at}`; this._openBtn = `cz-${at}`; } else if (next.length < list.length) this._openBtn = null; }
+    const was = this._openCz;
+    if (was) {
+      const at = next.indexOf(list[Number(was.slice(3))]);
+      if (at >= 0) {
+        const id = `cz-${at}`; if (this._czTo === was) this._czTo = id;
+        if (this._openBtn?.startsWith(`${was}-`)) this._openBtn = id + this._openBtn.slice(was.length);
+        this._openCz = id;
+      } else if (next.length < list.length) this._openCz = null;
+    }
     this._set({ customize: next });
   }
 
@@ -1375,12 +1485,13 @@ export class CurioCardEditor extends LitElement {
       <div class="blist">
       ${list.map((c, i) => {
         if (!c) return nothing;
-        const id = `cz-${i}`; const open = this._openBtn === id; const solo = soloId(c); const so = solo ? h.states[solo] : undefined;
+        const id = `cz-${i}`; const open = this._openCz === id; const solo = soloId(c); const so = solo ? h.states[solo] : undefined;
         const hit = all.filter((x) => customizeMatches(c, x, h)); const words = this._partWords(c);
         const where = solo ? (!so ? t('cz_gone') : hit.length ? '' : t('cz_off')) : hit.length === 1 ? t('cz_now1') : fill(t('cz_now'), hit.length);
         const to = this._czTo === id;
+        const press = () => { shut(); this._openBtn = null; this._openCz = open ? null : id; };
         return html`<div class="bcard ${open ? 'open' : ''}">
-          <div class="bhead" @click=${() => { shut(); this._openBtn = open ? null : id; }}>
+          <div class="bhead" role="button" tabindex="0" aria-expanded=${open} @click=${press} @keydown=${keyPress(press)}>
             <span class="bprev" style="--c:${c.color ? cssColor(c.color) : 'var(--acc)'}">${solo ? html`<ha-state-icon .hass=${h} .stateObj=${so} .icon=${c.icon}></ha-state-icon>` : c.icon ? html`<ha-icon .icon=${c.icon}></ha-icon>` : I.sliders}</span>
             <div class="einfo"><b>${this._whomText(c)}</b><small>${[words || t('cz_nothing'), where].filter(Boolean).join(' · ')}</small></div>${this._mark(c)}
             <div class="tools" @click=${(e: Event) => e.stopPropagation()}>
@@ -1401,10 +1512,10 @@ export class CurioCardEditor extends LitElement {
           <div class="bbody">${this._whom({}, 'cz-new', (p, stay) => {
             const c = this._cleanRow({ ...p } as any) as Customize; if (!c.entity && !c.conditions) return;
             const [next, at] = addShared(list, c);
-            this._more = {}; this._czNew = false; this._openBtn = null;
+            this._more = {}; this._czNew = false; this._openCz = this._openBtn = null;
             if (stay) this._czTo = `cz-${at}`; else shut();
-            this._cust(next); this._openBtn = `cz-${at}`;
-          })}</div></div>` : html`<div class="adds"><button @click=${() => { shut(); this._openBtn = null; this._czNew = true; }}>${t('cz_add')}</button></div>`}
+            this._cust(next); this._openCz = `cz-${at}`;
+          })}</div></div>` : html`<div class="adds"><button @click=${() => { shut(); this._openCz = this._openBtn = null; this._czNew = true; }}>${t('cz_add')}</button></div>`}
       </div>`;
   }
 
@@ -1426,6 +1537,7 @@ export class CurioCardEditor extends LitElement {
   private _hasVideo(ids = this._allIds()) { return ids.some((id) => canVideo(this.hass?.states[id], this.hass)); }
   private _mskips(): [string, string][] { const t = this.t; return [['auto', t('ed_auto')], ['seconds', t('msk_seconds')], ['tracks', t('msk_tracks')], ['both', t('msk_both')]]; }
   private _mtimes(): [string, string][] { const t = this.t; return [['auto', t('ed_auto')], ['show', t('mt_show')], ['hide', t('mt_hide')]]; }
+  private _mcovers(): [string, string][] { return COVERS.map((v) => [v, this.t('mcv_' + v)]); }
   /** a player's tile has its picture in a fixed place */
   private _onlyMedia() { const ks = this._kinds(); return ks.size === 1 && ks.has('media'); }
   /** does the card's own "Fremhævet" lift anything? A plain on or off is only lifted when it is chosen on the item itself, and players, scenes and pictures have no main value */
@@ -1479,11 +1591,11 @@ export class CurioCardEditor extends LitElement {
     </div>`;
   }
 
-  /** Home Assistant's own action pickers for the given keys */
-  private _actions(data: any, set: (v: any) => void, keys: string[], ownEntity?: string, lone = false) {
+  /** Home Assistant's own action pickers for the given keys. at: whose they are, so the same press in two places has a menu each */
+  private _actions(at: string, data: any, set: (v: any) => void, keys: string[], ownEntity?: string, lone = false) {
     const t = this.t;
     const labels: Record<string, string> = { tap_action: t('ed_tap'), hold_action: t('ed_hold'), double_tap_action: t('ed_double'), icon_tap_action: t('ed_icon_tap'), icon_hold_action: t('ed_icon_hold'), icon_double_tap_action: t('ed_icon_double') };
-    return html`<div class="acts">${keys.map((k) => this._action(`${ownEntity ?? 'c'}-${k}`, labels[k], data?.[k], (a) => set({ [k]: a }), ownEntity, undefined, lone))}</div>`;
+    return html`<div class="acts">${keys.map((k) => this._action(`${at}-${k}`, labels[k], data?.[k], (a) => set({ [k]: a }), ownEntity, undefined, lone))}</div>`;
   }
 
   /* One action, drawn like the rest of the editor: what it does, then only the fields that kind of action has.
@@ -1519,7 +1631,7 @@ export class CurioCardEditor extends LitElement {
       if ('boolean' in sel && (v === undefined || typeof v === 'boolean')) {
         // one that is on by itself has to be told when it should be off
         const std = f?.default === true; const on = v ?? std;
-        return html`<div class="tgl" @click=${() => setData(k, !on === std && !f?.required ? undefined : !on)}><div>${ft.name}${ft.desc ? html`<small>${ft.desc}</small>` : nothing}</div><span class="sw ${on ? 'on' : ''}"></span></div>`;
+        return flick(ft.name, ft.desc, on, (v) => setData(k, v === std && !f?.required ? undefined : v));
       }
       return fieldInput({ hass: this.hass, t, id: fid, name: html`${ft.name}${f?.required ? ' *' : ''}`, desc: ft.desc, label: ft.name, example: f?.example === undefined ? undefined : typeof f.example === 'object' ? JSON.stringify(f.example) : String(f.example),
         dd: (a1, b1, c1, d1) => this._dd(a1, b1, c1, d1), typed: this._typedF.has(fid), type: (on) => { if (on) this._typedF.add(fid); else this._typedF.delete(fid); this.requestUpdate(); } },
@@ -1561,8 +1673,12 @@ export class CurioCardEditor extends LitElement {
   /** the button's side: which card, and what the press does */
   private _revealAct(id: string, a: any, set: (a: any) => void) {
     const t = this.t; const l = this._named(); const cur: RevealAct = a.curio; const key = (n: string, p?: string) => `${p ?? ''}|${sameName(n)}`;
-    const opts = l.map((x): [string, string, string] => [key(x.card.name, x.here ? undefined : x.view.path),
-      x.here ? `${x.card.name}${x.card.n > 1 ? ` (${fill(t('rv_n'), x.card.n)})` : ''}` : `${x.card.name} · ${fill(t('rv_on'), x.view.name)}`, x.here ? 'mdi:card-outline' : 'mdi:view-dashboard-outline']);
+    // the same name can be inside several cards. A press is for the one that can be seen, so it is one choice
+    const alike = (x: (typeof l)[number]) => l.filter((y) => y.view === x.view && sameName(y.card.name) === sameName(x.card.name));
+    const opts = l.filter((x) => alike(x)[0] === x).map((x): [string, string, string] => {
+      const all = alike(x); const n = all.reduce((s, y) => s + y.card.n, 0); const name = all.length > 1 ? x.card.name : fullName(x.card);
+      return [key(x.card.name, x.here ? undefined : x.view.path), x.here ? `${name}${n > 1 ? ` (${fill(t('rv_n'), n)})` : ''}` : `${name} · ${fill(t('rv_on'), x.view.name)}`, x.here ? 'mdi:card-outline' : 'mdi:view-dashboard-outline'];
+    });
     // the card that is being edited may have its name without being saved yet
     const own = this._config?.reveal?.name; if (own && !opts.some(([k]) => k === key(own))) opts.unshift([key(own), own, 'mdi:card-outline']);
     const val = cur.card ? key(cur.card, cur.page) : ''; const known = !cur.card || opts.some(([k]) => k === val);
@@ -1582,29 +1698,42 @@ export class CurioCardEditor extends LitElement {
   private _rvKept?: Reveal;
   /** the card's side: the name, and how it behaves */
   private _revealBlk() {
-    const t = this.t; const c = this._config!; const r = c.reveal && typeof c.reveal === 'object' ? c.reveal : undefined; const mine = sameName(r?.name);
+    const t = this.t; const c = this._config!; const r = c.reveal && typeof c.reveal === 'object' ? c.reveal : undefined; const mine = idOf(r); const inside = sameName(r?.within) && sameName(r?.within) !== sameName(r?.name) ? r!.within!.trim() : '';
     this._rvSaved ??= mine;
-    return this._blk('reveal', t('rv_t'), r ? `${r.name || t('rv_noname')} · ${t(r.start === 'hidden' ? 'rv_sum_hid' : 'rv_sum_on')}` : t('rv_always'), ['reveal'], () => {
-      const l = this._named().filter((x) => x.here).map((x) => x.card); const me = l.find((x) => sameName(x.name) === mine);
+    return this._blk('reveal', t('rv_t'), r ? `${fullName(r) || t('rv_noname')} · ${t(r.start === 'hidden' ? 'rv_sum_hid' : 'rv_sum_on')}` : t('rv_always'), ['reveal'], () => {
+      const l = this._named().filter((x) => x.here).map((x) => x.card); const me = l.find((x) => idOf(x) === mine);
       const others = me ? me.n - (this._rvSaved === mine ? 1 : 0) : 0;
-      const mates = l.filter((x) => x.turns && sameName(x.name) !== mine && !(x.n === 1 && sameName(x.name) === this._rvSaved)).map((x) => x.name);
+      const mates = l.filter((x) => x.turns && sameName(x.within) === sameName(inside) && idOf(x) !== mine && !(x.n === 1 && idOf(x) === this._rvSaved)).map((x) => x.name);
       const lang = this.hass?.locale?.language ?? this.hass?.language ?? 'en';
       const put = (p: Partial<Reveal>) => { const n: any = { ...r, ...p }; for (const k of Object.keys(n)) if (n[k] === undefined) delete n[k]; this._set({ reveal: n }); };
-      const flick = (on: boolean, label: string, desc: string, flip: () => void) => html`<div class="tgl" role="switch" tabindex="0" aria-checked=${on} @click=${flip} @keydown=${(e: KeyboardEvent) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); flip(); } }}><div>${label}<small>${desc}</small></div><span class="sw ${on ? 'on' : ''}"></span></div>`;
-      const free = (): Reveal => {
-        if (this._rvKept) return this._rvKept;
-        const base = String(c.title || t(isSeparator(c) ? 'rv_sep' : isWelcome(c) ? 'r_welcome' : 'rv_card')).trim(); let n = base;
+      const free = (): string => {
+        const base = String(c.title || t(isSeparator(c) ? 'rv_sep' : isWelcome(c) ? 'r_welcome' : isFrame(c) ? 'fr_name' : isMessages(c) ? 'r_messages' : 'rv_card')).trim(); let n = base;
         for (let i = 2; l.some((x) => sameName(x.name) === sameName(n)); i++) n = `${base} ${i}`;
-        return { name: n };
+        return n;
       };
-      const rename = (e: Event) => { const f = e.target as HTMLInputElement; const v = f.value.trim(); if (v) put({ name: v }); else f.value = r?.name ?? ''; };
-      return html`${flick(!!r, t('rv_can'), t('rv_can_d'), () => { if (r) { this._rvKept = r; this._set({ reveal: undefined }); } else this._set({ reveal: free() }); })}
+      const rename = (e: Event) => { const f = e.target as HTMLInputElement; const v = f.value.trim(); if (v) put({ name: v, ...(sameName(v) === sameName(inside) ? { within: undefined } : {}) }); else f.value = r?.name ?? ''; };
+      // the names on the page, each with the cards that would have it: this one counts where it is now, not where it was saved
+      const used = l.map((x) => { const on = idOf(x) === mine; return { x, on, n: x.n - (idOf(x) === this._rvSaved ? 1 : 0) + (on ? 1 : 0) }; }).filter((u) => !u.on || u.n > 1);
+      const all = used.length <= RV_NAMES || this._typedF.has('rv-all'); const shown = all ? used : used.filter((u, i) => i < RV_NAMES || u.on);
+      // the field keeps the focus, or a half-written name would be saved and move the buttons away under the press
+      const stay = (e: Event) => e.preventDefault();
+      const useName = (e: Event, u: (typeof used)[number]) => { (e.currentTarget as HTMLElement).closest('.field')!.querySelector('input')!.value = u.x.name; if (!u.on) put(joinNamed(u.x)); };
+      // the card it is inside. Its own name can be chosen while others have it: they are the card, and this one gets a name of its own
+      const outers = outersFor(l, r?.name).map((n): [string, string] => [sameName(n), n]); const own = !inside && others > 0 ? sameName(r?.name) : '';
+      const ins: [string, string][] = [['', t('rv_in_no')], ...(own ? [[own, fill(t('rv_in_own'), r!.name!)] as [string, string]] : []), ...outers, ...(inside && !outers.some(([k]) => k === sameName(inside)) ? [[sameName(inside), inside] as [string, string]] : [])];
+      const goIn = (v: string) => put(own && v === own ? { name: free(), within: r!.name, turns: undefined } : { within: outers.find(([k]) => k === v)?.[1] });
+      return html`${flick(t('rv_can'), t('rv_can_d'), !!r, () => { if (r) { this._rvKept = r; this._set({ reveal: undefined }); } else this._set({ reveal: this._rvKept ?? { name: free() } }); })}
         ${r ? html`<div class="field mt"><label>${t('rv_name')}<small>${t('rv_name_d')}</small></label><input class="txt wide" .value=${r.name ?? ''} aria-label=${t('rv_name')} @change=${rename} />
-            ${!mine ? html`<p class="rvh hint warn">${t('rv_needs')}</p>` : others > 0 ? html`<p class="rvh hint">${fill(t('rv_same'), others + 1)}</p>` : nothing}</div>
+            ${used.length ? html`<div class="rvn" role="group" aria-label=${t('rv_used')}><small>${t('rv_used')}</small>
+              <div class="cur-o" @mousedown=${stay}>${shown.map((u) => html`<button class=${u.on ? 'on' : ''} aria-pressed=${u.on} title=${fullName(u.x)} @click=${(e: Event) => useName(e, u)}>${u.on ? I.check : nothing}<span>${fullName(u.x)}</span>${u.n > 1 ? html`<small>· ${fill(t('rv_n'), u.n)}</small>` : nothing}</button>`)}
+                ${all ? nothing : html`<button class="link" @click=${() => { this._typedF.add('rv-all'); this.requestUpdate(); }}>${fill(t('rv_all'), used.length)}</button>`}</div></div>` : nothing}
+            ${!sameName(r.name) ? html`<p class="rvh hint warn">${t('rv_needs')}</p>` : others > 0 ? html`<p class="rvh hint">${fill(t('rv_same'), others + 1)}</p>` : nothing}</div>
+          ${ins.length > 1 ? html`<div class="field"><label>${t('rv_in')}<small>${t('rv_in_d')}</small></label>${this._dd('rv-in', sameName(inside), ins, goIn)}
+            ${!inside ? nothing : l.some((x) => sameName(x.name) === sameName(inside)) ? html`<p class="rvh hint">${t('rv_in_say').replace(/\{n\}/g, inside)}</p>` : html`<p class="rvh hint warn">${fill(t('rv_in_gone'), inside)}</p>`}</div>` : nothing}
           <div class="field"><label>${t('rv_start')}</label>${this._segv(r.start === 'hidden' ? 'hidden' : 'shown', [['shown', t('rv_shown')], ['hidden', t('rv_hidden')]], (v) => put({ start: v === 'hidden' ? 'hidden' : undefined }))}
-            ${r.start === 'hidden' && mine && !me?.by ? html`<p class="rvh hint">${t('rv_nobtn')}</p>` : nothing}</div>
-          ${flick(!!r.turns, t('rv_turns'), !r.turns ? t('rv_turns_d') : mates.length ? t('rv_mates').replace('{n}', new Intl.ListFormat(lang, { type: 'conjunction' }).format(mates)) : t('rv_nomates'), () => put({ turns: r.turns ? undefined : true }))}
-          ${flick(!!r.remember, t('rv_keep'), t('rv_keep_d'), () => put({ remember: r.remember ? undefined : true }))}` : nothing}`;
+            ${r.start === 'hidden' && mine && !me?.by && !leadsTo(this.hass, r).leads.length ? html`<p class="rvh hint">${t('rv_nobtn')}</p>` : nothing}</div>
+          ${flick(t('rv_turns'), !r.turns ? t('rv_turns_d') : mates.length ? t('rv_mates').replace('{n}', new Intl.ListFormat(lang, { type: 'conjunction' }).format(mates)) : inside ? fill(t('rv_mates_in'), inside) : t('rv_nomates'), !!r.turns, (v) => put({ turns: v || undefined }))}
+          ${flick(t('rv_keep'), t('rv_keep_d'), !!r.remember, (v) => put({ remember: v || undefined }))}` : nothing}`;
     });
   }
 
@@ -1618,7 +1747,6 @@ export class CurioCardEditor extends LitElement {
     const upd = (i: number, p: Partial<TitleButton>) => set(list.map((b, k) => { if (k !== i) return b; const n: any = { ...b, ...p }; for (const x of Object.keys(n)) if (n[x] === undefined || n[x] === '') delete n[x]; return n; }));
     const beside = (i: number, d: number) => { const l = this._titleLane(list[i]).lane; let j = i + d; while (list[j] && this._titleLane(list[j]).lane !== l) j += d; return list[j] ? j : -1; };
     const move = (i: number, d: number) => { const r = [...list]; const j = beside(i, d); if (j < 0) return; this._tbLane.lane = undefined; [r[i], r[j]] = [r[j], r[i]]; set(r); };
-    const tg = (on: boolean, label: string, desc: string, flip: () => void) => html`<div class="tgl" @click=${flip}><div>${label}<small>${desc}</small></div><span class="sw ${on ? 'on' : ''}"></span></div>`;
     return html`<div class="sub-h">${t('tb_head')}</div><p class="hint">${t('tb_head_d')}</p>
       <div class="blist">${list.map((b, i) => {
         const id = `tb-${i}`;
@@ -1629,8 +1757,9 @@ export class CurioCardEditor extends LitElement {
         const col = b.color === 'accent' ? 'var(--acc)' : b.color ? `var(--${b.color}-color, ${b.color})` : 'var(--t2)';
         const when = b.when ?? (off ? 'on' : 'always');
         const confirm = b.confirm ?? off;
+        const press = () => { this._openBtn = open ? null : id; };
         return html`<div class="bcard ${open ? 'open' : ''} ${this._isCut(b) ? 'iscut' : ''}">
-          <div class="bhead" @click=${() => (this._openBtn = open ? null : id)}>
+          <div class="bhead" role="button" tabindex="0" aria-expanded=${open} @click=${press} @keydown=${keyPress(press)}>
             <span class="bprev" style="--c:${col}"><ha-icon .icon=${b.icon || (off ? 'mdi:power' : 'mdi:gesture-tap-button')}></ha-icon></span>
             <div class="einfo"><b>${label}</b><small>${this._isCut(b) ? html`${t('clip_cut_is')} · ` : nothing}${what}${when === 'on' ? html` · ${t('tb_when_on_s')}` : nothing}${confirm ? html` · ${t('tb_confirm_s')}` : nothing}</small></div>${this._mark(b)}
             <div class="tools" @click=${(e: Event) => e.stopPropagation()}>
@@ -1646,9 +1775,9 @@ export class CurioCardEditor extends LitElement {
               <div class="field"><label>${t('ed_icon_own')}</label><curio-icon-pick align-right .hass=${this.hass} .value=${b.icon ?? ''} .fallback=${off ? 'mdi:power' : ''} @value-changed=${(ev: CustomEvent) => { ev.stopPropagation(); upd(i, { icon: ev.detail.value || undefined }); }}></curio-icon-pick></div></div>
             <div class="field"><label>${t('bl_show')}</label>${this._segv(b.show ?? 'auto', [['auto', t('bl_show_auto')], ['both', t('bl_show_both')], ['icon', t('bl_show_icon')], ['text', t('bl_show_text')]], (v) => upd(i, { show: v === 'auto' ? undefined : v as any }))}</div>
             <div class="field"><label>${t('ed_color_own')}</label>${this._swatches(b.color, (c) => upd(i, { color: c }))}</div>
-            ${tg(when === 'on', t('tb_when_on'), t('tb_when_on_d'), () => { const nw = when === 'on' ? 'always' : 'on'; upd(i, { when: nw === (off ? 'on' : 'always') ? undefined : nw }); })}
-            ${tg(confirm, t('tb_confirm'), t('tb_confirm_d'), () => upd(i, { confirm: !confirm === off ? undefined : !confirm }))}
-            ${off ? nothing : this._actions(b, (v) => upd(i, v), ['tap_action', 'hold_action', 'double_tap_action'], b.entity, !b.entity)}
+            ${flick(t('tb_when_on'), t('tb_when_on_d'), when === 'on', (v) => { const nw = v ? 'on' : 'always'; upd(i, { when: nw === (off ? 'on' : 'always') ? undefined : nw }); })}
+            ${flick(t('tb_confirm'), t('tb_confirm_d'), confirm, (v) => upd(i, { confirm: v === off ? undefined : v }))}
+            ${off ? nothing : this._actions(id, b, (v) => upd(i, v), ['tap_action', 'hold_action', 'double_tap_action'], b.entity, !b.entity)}
           </div>` : nothing}
         </div>`;
       })}
@@ -1699,8 +1828,9 @@ export class CurioCardEditor extends LitElement {
         const what = b.entity ? fill(t('eb_shows'), (so?.attributes.friendly_name as string) || b.entity) : b.tap_action ? this._actionText(b.tap_action) : t('eb_nothing');
         const mode = b.entity !== undefined ? 'entity' : 'action';
         const col = b.color === 'accent' ? 'var(--acc)' : b.color ? `var(--${b.color}-color, ${b.color})` : 'var(--t2)';
+        const press = () => { this._openBtn = open ? null : id; };
         return html`<div class="bcard ${open ? 'open' : ''} ${this._isCut(b) ? 'iscut' : ''}">
-          <div class="bhead" @click=${() => (this._openBtn = open ? null : id)}>
+          <div class="bhead" role="button" tabindex="0" aria-expanded=${open} @click=${press} @keydown=${keyPress(press)}>
             <span class="bprev" style="--c:${col}">${b.icon ? html`<ha-icon .icon=${b.icon}></ha-icon>` : so ? html`<ha-state-icon .hass=${this.hass} .stateObj=${so}></ha-state-icon>` : html`<ha-icon icon="mdi:gesture-tap-button"></ha-icon>`}</span>
             <div class="einfo"><b>${label}</b><small>${this._isCut(b) ? html`${t('clip_cut_is')} · ` : nothing}${what}${b.show_if?.length ? html` · ${t('eb_conditional')}` : nothing}</small></div>${this._mark(b)}
             <div class="tools" @click=${(e: Event) => e.stopPropagation()}>
@@ -1719,7 +1849,7 @@ export class CurioCardEditor extends LitElement {
             <div class="two"><div class="field"><label>${t('eb_name')}</label><input class="txt wide" .value=${b.name ?? ''} placeholder=${t('eb_name')} @change=${(ev: Event) => upd(i, { name: (ev.target as HTMLInputElement).value || undefined })} /></div>
               <div class="field"><label>${t('ed_icon_own')}</label><curio-icon-pick align-right .hass=${this.hass} .value=${b.icon ?? ''} @value-changed=${(ev: CustomEvent) => { ev.stopPropagation(); upd(i, { icon: ev.detail.value || undefined }); }}></curio-icon-pick></div></div>
             <div class="field"><label>${t('ed_color_own')}</label>${this._swatches(b.color, (c) => upd(i, { color: c }))}</div>
-            ${this._actions(b, (v) => upd(i, v), mode === 'entity' ? ['hold_action', 'double_tap_action'] : ['tap_action', 'hold_action', 'double_tap_action'], ownEntity)}
+            ${this._actions(id, b, (v) => upd(i, v), mode === 'entity' ? ['hold_action', 'double_tap_action'] : ['tap_action', 'hold_action', 'double_tap_action'], ownEntity)}
 
             <div class="sub-h">${t('eb_show_if')}</div>
             ${this._rulesEditor(`bs-${id}`, b.show_if ?? [], (r) => upd(i, { show_if: r.length ? r : undefined }), t('ed_where'), t('eb_add_show_if'), { field: 'state', operator: 'is', value: '' })}
@@ -1826,7 +1956,8 @@ export class CurioCardEditor extends LitElement {
      anything the sentence can't show is shown as written and kept. */
   private _cond(key: string, set: (r: Rule[]) => void, ri: number, ci: number, c: Condition, rules: Rule[], ownId?: string) {
     const t = this.t;
-    const upd = (p: Partial<Condition>) => set(rules.map((r, i) => (i === ri ? { ...r, conditions: r.conditions.map((x, j) => (j === ci ? { ...x, ...p } : x)) } : r)));
+    const put = (next: Condition) => set(rules.map((r, i) => (i === ri ? { ...r, conditions: r.conditions.map((x, j) => (j === ci ? next : x)) } : r)));
+    const upd = (p: Partial<Condition>) => put({ ...c, ...p });
     const del = () => set(rules.map((r, i) => (i === ri ? { ...r, conditions: r.conditions.filter((_, j) => j !== ci) } : r)).filter((r) => r.conditions.length));
     const listId = `${key}-${ri}-${ci}`;
     const odd = oddOf(c);
@@ -1873,7 +2004,7 @@ export class CurioCardEditor extends LitElement {
       if (this._editVal === vid || !v.trim() || typed) {
         return html`${this._combo(vid, v, offer, (x) => { this._editVal = null; if (x !== v) upd({ value: known(x) }); }, t('ed_value'), 'tok in sv', about)}`;
       }
-      return html`<button class="tok sv" title=${t('sn_edit')} @click=${() => { this._editVal = vid; this.updateComplete.then(() => this.renderRoot.querySelector<HTMLInputElement>('.sv.in')?.focus()); }}>${label(v.trim())}</button>${isWild(v) ? html`<span class="wc" title=${t('sn_wild')}>✱${other ? '' : ` ${wildCount(c, this.hass)}`}</span>` : nothing}`;
+      return html`<button class="tok sv" title=${t('sn_edit')} @click=${(e: Event) => this._typeIn(e, vid)}>${label(v.trim())}</button>${isWild(v) ? html`<span class="wc" title=${t('sn_wild')}>✱${other ? '' : ` ${wildCount(c, this.hass)}`}</span>` : nothing}`;
     };
     // several values: one chip each, × takes one out, the field adds one
     const list = () => {
@@ -1904,7 +2035,7 @@ export class CurioCardEditor extends LitElement {
       const editing = this._editVal === fid;
       return html`<span class="lbl">${t('du_for')}</span>${editing
         ? this._combo(fid, forText(c.for), FOR_PRESETS.map((ms) => forWords(ms, t)), saveFor, '10 min', 'tok in sv sm')
-        : html`<span class="tok sv chipv"><button class="cv" title=${t('sn_edit')} @click=${() => { this._editVal = fid; this.updateComplete.then(() => this.renderRoot.querySelector<HTMLInputElement>(`.sv.in`)?.focus()); }}>${raw && !typed ? String(c.for) : forText(c.for)}</button><button class="cx" title=${t('du_off')} aria-label=${t('du_off')} @click=${() => upd({ for: undefined })}>${I.x}</button></span>`}`;
+        : html`<span class="tok sv chipv"><button class="cv" title=${t('sn_edit')} @click=${(e: Event) => this._typeIn(e, fid)}>${raw && !typed ? String(c.for) : forText(c.for)}</button><button class="cx" title=${t('du_off')} aria-label=${t('du_off')} @click=${() => upd({ for: undefined })}>${I.x}</button></span>`}`;
     };
     const canFor = !hasFor && (c.field === 'state' || c.field === 'attribute');
     const note = odd.field ? fill(t('sn_unknown_field'), c.field || '?') : odd.operator && !OPERATOR_BY_ID[c.operator] ? fill(t('sn_unknown_op'), c.operator || '?') : odd.value ? t('sn_unfinished') : odd.for ? fill(t('du_bad'), String(c.for)) : odd.type || odd.extra || odd.match || odd.entity ? t('sn_kept') : hasFor && !odd.for && !this._forNoted && (this._forNoted = true) ? t('du_note') : '';
@@ -1919,15 +2050,17 @@ export class CurioCardEditor extends LitElement {
     const none = other && typeof c.entity === 'string' && !c.entity.trim();
     const showMatch = other && ((!oneT && !none) || odd.match || (c.match !== undefined && c.match !== 'any'));
     const eid = `e-${listId}`;
-    const subjectName = !other && ownId ? nm(ownId) : '';
+    const self = !other && !!ownId;
     const fieldDd = (named: boolean) => this._dd(`f-${listId}`, c.field ?? '', named ? fields.map(([id, l, ic]) => [id, id === 'state' ? t('fd_state') : l, ic]) : fields, (v) => upd({ field: v, value: '' }), named && c.field === 'state' ? 'tok so sfn' : 'tok b sf', named && c.field === 'state' ? '' : undefined);
+    const pickEntity = (x: string) => {
+      this._editVal = null;
+      const next = aimAt(c, x, this.hass, ownId);
+      if (next !== c) put(next);
+    };
     const entityTok = () => {
-      const v = typeof c.entity === 'string' ? c.entity : String(c.entity);
-      if (this._editVal === eid || !oneT || raw || !this.hass?.states[oneT]) return this._combo(eid, v, Object.keys(this.hass?.states ?? {}).sort(), (x) => {
-        this._editVal = null; const num = none && c.field === 'state' && c.operator === 'is' && (c.value === '' || c.value === undefined) && toNum(this.hass?.states[x]?.state as any) !== null;
-        upd({ entity: x, ...(num ? { operator: 'gt' } : {}) });
-      }, none ? t('sn_pick') : 'light.*', 'tok in wide se');
-      return html`<button class="tok se" title=${`${t('sn_edit')} · ${oneT}`} @click=${() => { this._editVal = eid; this.updateComplete.then(() => this.renderRoot.querySelector<HTMLInputElement>('.se.in')?.focus()); }}>${nm(oneT)}</button>`;
+      const [v, id] = other ? [String(c.entity), oneT] : [ownId!, ownId!];
+      if (this._editVal === eid || !id || raw || !this.hass?.states[id]) return this._combo(eid, v, Object.keys(this.hass?.states ?? {}).sort(), pickEntity, none ? t('sn_pick') : 'light.*', 'tok in wide se');
+      return html`<button class="tok se${other ? '' : ' self'}" title=${`${t('sn_edit')} · ${id}`} @click=${(e: Event) => this._typeIn(e, eid, true)}>${nm(id)}</button>`;
     };
     // the attribute by Home Assistant's name for it ("hvac_action" → "Aktuel handling"); the key itself under Rå værdier or while typing
     const aid = `a-${listId}`;
@@ -1941,10 +2074,10 @@ export class CurioCardEditor extends LitElement {
     const attrTok = c.field !== 'attribute' ? nothing
       : this._editVal === aid || raw || !c.attribute || attrName() === c.attribute
         ? this._combo(aid, c.attribute ?? '', () => suggest({ ...c, attribute: undefined }, rule.filter((x) => x !== c), this.hass, ownId, 'attributes'), (v) => { this._editVal = null; upd({ attribute: v }); }, t('ed_attr'), 'tok in sm sf', (v) => this._attrAbout(v, own))
-        : html`<button class="tok sv sf" title=${`${t('sn_edit')} · ${c.attribute}`} @click=${() => { this._editVal = aid; this.updateComplete.then(() => this.renderRoot.querySelector<HTMLInputElement>('.sf.in')?.focus()); }}>${attrName()}</button>`;
-    const named = !!subjectName || (other && !!oneT && !showMatch);
-    const subject = subjectName
-      ? (c.field === 'state' ? html`<span class="keep"><span class="tok se self">${subjectName}</span>${fieldDd(true)}</span>` : html`${fieldDd(false)}${attrTok}<span class="lbl">${t('sn_of')}</span><span class="tok se self">${subjectName}</span>`)
+        : html`<button class="tok sv sf" title=${`${t('sn_edit')} · ${c.attribute}`} @click=${(e: Event) => this._typeIn(e, aid)}>${attrName()}</button>`;
+    const named = self || (other && !!oneT && !showMatch);
+    const subject = self
+      ? (c.field === 'state' ? html`<span class="keep">${entityTok()}${fieldDd(true)}</span>` : html`${fieldDd(false)}${attrTok}<span class="lbl">${t('sn_of')}</span>${entityTok()}`)
       : other
         ? html`${c.field === 'state' && named ? nothing : html`${fieldDd(false)}${attrTok}<span class="lbl">${t('sn_of')}</span>`}
           ${showMatch ? this._dd(`m-${listId}`, odd.match ? String(c.match) : c.match ?? 'any', [...(odd.match ? [[String(c.match), `${c.match} ⚠`] as [string, string]] : []), ['any', t('m_any')], ['all', t('m_all')], ['none', t('m_none')]], (v) => upd({ match: v as any }), 'tok so') : nothing}
@@ -2145,7 +2278,7 @@ export class CurioCardEditor extends LitElement {
 
   private _toggle(key: keyof CardConfig, label: string, desc: string, def: boolean) {
     const on = ((this._config as any)?.[key] ?? def) as boolean;
-    return html`<div class="tgl" @click=${() => this._set({ [key]: !on } as any)}><div>${label}${desc ? html`<small>${desc}</small>` : nothing}</div><span class="sw ${on ? 'on' : ''}"></span></div>`;
+    return flick(label, desc, on, (v) => this._set({ [key]: v } as any));
   }
 
   private _setBlocks(ids: string[]) {
@@ -2214,8 +2347,8 @@ export class CurioCardEditor extends LitElement {
         <div class="field"><label>${t('ed_summary_tap')}<small>${t('ed_summary_tap_d')}</small></label>${this._segv(c.summary_tap ?? 'none', [['none', t('act_none')], ['all_off', t('tb_all_off')]], (v) => this._set({ summary_tap: v === 'none' ? undefined : v as any }))}</div>` : nothing}<div class="gap"></div>` : nothing}
       ${this._titleBtns()}`)}
       ${this._blk('items', t('ed_items'), n(K.items), K.items, () => html`
-      ${layout === 'list' ? nothing : (() => { const c0 = this._config ?? ({} as CardConfig); const fill = c0.item_fill ?? (c0.item_style ? c0.item_style === 'theme' : true); const bord = c0.item_border ?? c0.item_style !== 'plain';
-        const tg = (on: boolean, label: string, desc: string, patch: (v: boolean) => Partial<CardConfig>) => html`<div class="tgl" @click=${() => this._set({ item_style: undefined, ...patch(!on) })}><div>${label}<small>${desc}</small></div><span class="sw ${on ? 'on' : ''}"></span></div>`;
+      ${layout === 'list' ? nothing : (() => { const c0 = this._config ?? ({} as CardConfig); const fill = filled(c0); const bord = c0.item_border ?? c0.item_style !== 'plain';
+        const tg = (on: boolean, label: string, desc: string, patch: (v: boolean) => Partial<CardConfig>) => flick(label, desc, on, (v) => this._set({ item_style: undefined, ...patch(v) }));
         return html`${tg(fill, t('ed_item_fill'), t('ed_item_fill_d'), (v) => ({ item_fill: v ? undefined : false, item_border: bord ? undefined : false }))}${fill && layout === 'tiles' && this._anyTheme('glass', 'aurora', 'pulse') ? tg(c0.item_glow !== false, t(c.theme === 'pulse' ? 'ed_item_bar' : 'ed_item_glow'), t(c.theme === 'pulse' ? 'ed_item_bar_d' : 'ed_item_glow_d'), (v) => ({ item_glow: v ? undefined : false })) : nothing}${fill && bord && layout === 'tiles' && !this._anyTheme('glass', 'aurora', 'instrument', 'thermal') ? nothing : tg(bord, t('ed_item_border'), t('ed_item_border_d'), (v) => ({ item_border: v ? undefined : false, item_fill: fill ? undefined : false }))}${fill || bord ? this._iradius() : nothing}`; })()}
       <div class="two mt">
         <div class="field"><label>${t('ed_icon_size')}</label>${this._segv(c.icon_size && c.icon_size !== 'm' ? c.icon_size : 'auto', [['auto', t('ed_auto')], ['s', 'S'], ['l', 'L'], ['xl', 'XL']], (v) => this._set({ icon_size: v === 'auto' ? undefined : v as any }))}</div>
@@ -2231,7 +2364,7 @@ export class CurioCardEditor extends LitElement {
       ${c.show_icon !== false && this._anyTheme('instrument') ? this._icoPicker() : nothing}
       ${this._toggle('show_name', t('ed_name'), '', true)}
       ${c.show_name !== false ? html`<div class="field mt"><label>${t('ed_name_mode')}<small>${t('ed_name_mode_d')}</small></label>${this._segv(this._nameMode(), [['full', t('nm_full')], ['entity', t('nm_entity')], ['device', t('nm_device')], ['area', t('nm_area')]], (v) => this._setNames(v))}${this._namesNote()}</div>` : nothing}
-      <div class="tgl" @click=${() => this._set({ long_text: c.long_text === 'truncate' ? undefined : 'truncate' })}><div>${t('ed_long')}<small>${t('ed_long_d')}</small></div><span class="sw ${c.long_text !== 'truncate' ? 'on' : ''}"></span></div>
+      ${flick(t('ed_long'), t('ed_long_d'), c.long_text !== 'truncate', (v) => this._set({ long_text: v ? undefined : 'truncate' }))}
       ${this._toggle('show_state', t(layout === 'chips' ? 'ed_state_c' : 'ed_state'), '', true)}
       ${this._canHideAny() ? this._toggle('show_value', t('ed_sval'), t('ed_sval_d'), true) : nothing}
       ${layout !== 'chips' && c.show_value !== false ? html`${this._vopts().length > 1 ? html`<div class="field mt"><label>${t('ed_vsize')}<small>${t('ed_vsize_d')}</small></label>${this._segv(c.value_style ?? 'auto', this._vopts(), (v) => this._set({ value_style: v === 'auto' ? undefined : v as any }))}</div>` : nothing}
@@ -2241,11 +2374,12 @@ export class CurioCardEditor extends LitElement {
       ${this._kinds().has('battery') && layout !== 'chips' ? this._toggle('level_bar' as any, t('ed_lvl'), '', true) : nothing}
       ${(this._kinds().has('image') && (layout === 'tiles' || layout === 'grid')) || (this._kinds().has('vacuum') && layout !== 'chips') ? html`<div class="field mt"><label>${t('ed_img_h')}<small>${t('ed_img_h_d')}</small></label>${this._seg('image_height' as any, [['auto', t('ih_auto')], ['s', 'S'], ['m', 'M'], ['l', 'L']] as any, 'auto' as any)}</div>
         ${(this._config?.image_height ?? 'auto') !== 'auto' ? html`<div class="field mt"><label>${t('ed_img_fit')}</label>${this._seg('image_fit' as any, [['fit', t('if_fit')], ['fill', t('if_fill')]] as any, 'fit' as any)}</div>` : nothing}` : nothing}
-      ${c.show_state !== false ? this._secPicker(c.secondary_info, (v) => this._set({ secondary_info: v }), c.secondary_attribute, (v) => this._set({ secondary_attribute: v }), undefined, undefined, c.secondary_entity, (v) => this._set({ secondary_entity: v })) : nothing}
+      ${c.show_state !== false ? this._secPicker('card', c.secondary_info, (v) => this._set({ secondary_info: v }), c.secondary_attribute, (v) => this._set({ secondary_attribute: v }), undefined, undefined, c.secondary_entity, (v) => this._set({ secondary_entity: v })) : nothing}
       ${this._hasLine({}) || this._rows().some((r) => this._hasLine(r as EntityRow)) ? this._lineColor(c.secondary_color, (v) => this._set({ secondary_color: v })) : nothing}
       ${(layout === 'tiles' || layout === 'list') && R.toggle ? this._toggle('show_toggle', t('ed_toggle'), t('ed_toggle_d'), true) : nothing}
       ${(layout === 'tiles' || layout === 'grid') && R.graph ? this._toggle('show_graph', t('ed_graphs'), t('ed_graphs_d'), true) : nothing}
       ${layout === 'tiles' && R.media ? html`${this._toggle('media_compact', t('ed_media_compact'), t('ed_media_compact_d'), false)}<div class="field mt"><label>${t('ed_mtime')}<small>${t('ed_mtime_d')}</small></label>${this._segv(c.media_time ?? 'auto', this._mtimes(), (v) => this._set({ media_time: v === 'auto' ? undefined : v as any }))}</div>` : nothing}
+      ${layout !== 'chips' && R.media ? html`<div class="field mt"><label>${t('ed_mcover')}<small>${t('ed_mcover_d')}</small></label>${this._segv(c.media_cover ?? coverAuto(c), this._mcovers(), (v) => this._set({ media_cover: v === coverAuto(c) ? undefined : v as any }))}</div>` : nothing}
       ${(layout === 'tiles' || layout === 'list') && R.media && c.show_controls !== false && this._hasVideo() ? html`<div class="field mt"><label>${t('ed_mskip')}<small>${t('ed_mskip_d')}</small></label>${this._segv(c.media_skip ?? 'auto', this._mskips(), (v) => this._set({ media_skip: v === 'auto' ? undefined : v as any }))}</div>` : nothing}
       ${R.select && c.show_controls !== false ? html`<div class="field mt"><label>${t('ed_selstyle')}<small>${t('ed_selstyle_d')}</small></label>${this._segv(c.select_style ?? 'pills', this._selstyles(), (v) => this._set({ select_style: v === 'pills' ? undefined : v as any }))}</div>` : nothing}
       <div class="sub-h">${t('ed_blk_place')}</div>
@@ -2254,7 +2388,7 @@ export class CurioCardEditor extends LitElement {
         ${layout === 'chips' ? nothing : html`<div class="field"><label>${t('ed_text_align')}<small>${t('ed_text_align_d')}</small></label>${this._seg('text_align', [['auto', t('ed_auto')], ['left', t('al_left')], ['center', t('al_center')], ['right', t('al_right')]], 'auto')}</div>`}
         ${R.align ? html`<div class="field"><label>${t('ed_btn_align')}<small>${t('ed_btn_align_d')}</small></label>${this._seg('buttons_align', [['auto', t('ed_auto')], ['left', t('al_left')], ['center', t('al_center')], ['right', t('al_right')], ...(R.inline || c.buttons_align === 'inline' ? [['inline', t('ba_inline')]] as [string, string][] : [])], 'auto')}</div>` : nothing}
       </div>
-      ${layout === 'tiles' || layout === 'grid' ? (() => { const on = c.wide_items ?? layout === 'tiles'; return html`<div class="tgl" @click=${() => this._set({ wide_items: layout === 'tiles' ? (on ? false : undefined) : (on ? undefined : true) })}><div>${t('ed_wide')}<small>${t('ed_wide_d')}</small></div><span class="sw ${on ? 'on' : ''}"></span></div><div class="gap"></div>`; })() : nothing}
+      ${layout === 'tiles' || layout === 'grid' ? (() => { const on = c.wide_items ?? layout === 'tiles'; return html`${flick(t('ed_wide'), t('ed_wide_d'), on, (v) => this._set({ wide_items: v === (layout === 'tiles') ? undefined : v }))}<div class="gap"></div>`; })() : nothing}
       ${layout === 'tiles' || layout === 'grid' ? html`<div class="field"><label>${t('ed_columns')}</label>${this._seg('columns' as any, [[0 as any, t('ed_auto')], [1 as any, '1'], [2 as any, '2'], [3 as any, '3'], [4 as any, '4'], [6 as any, '6']], 0 as any)}</div>` : nothing}
       ${(layout === 'tiles' || layout === 'grid') && !c.columns ? html`<div class="field"><label>${t('ed_item_width')}<small>${c.item_width ? `${c.item_width} px` : t('ed_auto')}</small></label>
         <input type="range" class="range" min="90" max="600" step="10" .value=${String(c.item_width ?? 90)}
@@ -2317,7 +2451,7 @@ export class CurioCardEditor extends LitElement {
     return html`<div class="inds">${opts.map((k) => html`<button class="indp ${cur === k ? 'on' : ''}" @click=${() => set({ indicator: k === 'card' ? undefined : k === 'none' && !inherit ? undefined : k as any })}>
         <span class="ipv iv-${k}"><i></i></span><b>${t('ind_' + k)}</b></button>`)}</div>
       ${cur === 'dot' || (cur === 'badge' && lay !== 'chips') || cur === 'bubble' ? html`<div class="field mt"><label>${t('ed_ind_pos')}</label>${this._segv(pos ?? 'top_right', [['top_left', t('ip_tl')], ['top_right', t('ip_tr')], ['bottom_left', t('ip_bl')], ['bottom_right', t('ip_br')]], (v) => set({ indicator_position: v === 'top_right' ? undefined : v as any }))}</div>` : nothing}
-      ${cur === 'bubble' && (lay === 'tiles' || lay === 'grid') ? html`<div class="tgl" @click=${() => set({ bubble_text: bubbleText ? undefined : true })}><div>${t('ed_bubble_text')}<small>${t('ed_bubble_text_d')}</small></div><span class="sw ${bubbleText ? 'on' : ''}"></span></div>` : nothing}
+      ${cur === 'bubble' && (lay === 'tiles' || lay === 'grid') ? flick(t('ed_bubble_text'), t('ed_bubble_text_d'), !!bubbleText, (v) => set({ bubble_text: v || undefined })) : nothing}
       <p class="hint">${t('ed_indicator_d')}</p>`;
   }
 
@@ -2428,14 +2562,17 @@ export class CurioCardEditor extends LitElement {
     const lookAt = (k: string) => (own ? lookIn(looksOf(cc, row ?? {}, kind), k) : shared(k));
     // a device's button goes by its sort when the choice is for all. Two of the same sort on one device keep their own names
     const sortOf = (k: string) => { if (!devOf(k)) return k; const r = roleOf(h, devOf(k)); return keys.filter((x) => devOf(x) && roleOf(h, devOf(x)) === r).length > 1 ? k : r; };
-    // a button with "show only if": shown now or not, from the entity's state right now
+    // a button with "show only if", its own or one that comes by itself: shown now or not, from the entity's state right now
     const btnSrc: CustomButton[] = Array.isArray(row?.buttons) ? row!.buttons! : cc.buttons ?? [];
     const btnOf = (k: string) => (k.startsWith('btn:') ? btnSrc[Number(k.slice(4))] : undefined);
     const condOf = (k: string): null | { now: boolean } => {
-      const b = btnOf(k);
-      const req = b && Array.isArray(b.show_if) ? createRequire(b.show_if) : null;
+      const req = createRequire((btnOf(k) ?? lookAt(k))?.show_if);
       return req ? { now: req({ id, so, hass: this.hass! }) } : null;
     };
+    // the same words on every chip: an eye when it is only shown sometimes, dimmed while it isn't
+    const cndCls = (cd: ReturnType<typeof condOf>) => (cd ? (cd.now ? 'cnd' : 'cnd off') : '');
+    const cndTip = (cd: ReturnType<typeof condOf>) => (cd ? ` · ${t(cd.now ? 'cw_now_shown' : 'cw_now_hidden')}` : '');
+    const cndEye = (cd: ReturnType<typeof condOf>) => (cd ? (cd.now ? I.eye : I.eyeOff) : nothing);
     const label = (k: string) => { const p = tab.pieces.find((x) => x.k === k); const l = lookAt(k); return p && (l?.name || l?.icon) ? { ...p, label: l.name || p.label, icon: l.icon ? html`<ha-icon .icon=${l.icon}></ha-icon>` : p.icon } : p; };
     const whoOf = (k: string): Who => btnOf(k) ?? lookAt(k) ?? {};
     const setWho = (k: string, w: Who) => {
@@ -2472,6 +2609,7 @@ export class CurioCardEditor extends LitElement {
         if (!cur.icon) { if (all?.icon) cur.icon = ''; else delete cur.icon; }
         if (!cur.show) { if (all?.show) cur.show = '' as ButtonLook['show']; else delete cur.show; }
         if (!cur.hidden) { if (all?.hidden) cur.hidden = false; else delete cur.hidden; }
+        if (!cur.show_if?.length) { if (all?.show_if?.length) cur.show_if = []; else delete cur.show_if; }
         if (Object.keys(cur).length) next[key] = cur; else delete next[key];
         // chosen for all: an older choice of the same thing for one device's button gives way
         if (key !== k) for (const x of Object.keys(next)) if (devOf(x) && !isRole(x) && roleOf(h, devOf(x)) === key) {
@@ -2597,19 +2735,24 @@ export class CurioCardEditor extends LitElement {
       if (Object.keys(l).length) all[kind] = l; else delete all[kind];
       this._set({ button_look: Object.keys(all).length ? (all as CardConfig['button_look']) : undefined, ...(cc.button_layout?.[kind] ? { button_layout: { ...cc.button_layout, [kind]: forAll(lines) } } : {}) });
     };
+    // what is chosen here is about this entity only: a scope of its own, or no other of the type in the card
+    const oneHere = own || tabs.filter((x) => kindOf(x.id, h.states[x.id]) === kind).length < 2;
+    /** "show only if" for a button that comes by itself. For all of a type each one is asked about itself, so no entity is named */
+    const showIf = (k: string) => html`<div class="sub-h">${t('eb_show_if')}</div>
+      ${this._rulesEditor(`bl-${id}-${k}`, lookAt(k)?.show_if ?? [], (r) => setLook(k, { show_if: r }), t('ed_where'), t('eb_add_show_if'), { field: 'state', operator: 'is', value: '' }, oneHere ? id : undefined)}`;
     return html`<div class="field mt bl"><label>${t('bl_title')}<small>${t('bl_d')}</small></label>
       ${tabs.length > 1 ? html`<div class="bltabs">${tabs.map((x) => html`<button class=${x.id === id ? 'on' : ''} @click=${() => { this._blTab = x.id; this._blSel = null; this._blAdd = 0; this.requestUpdate(); }}><ha-state-icon .hass=${this.hass} .stateObj=${this.hass!.states[x.id]}></ha-state-icon><span>${name(x.id)}</span>${ownRows(x.id) || differs(x).length ? html`<i class="blown" title=${t('bl_has_own')}></i>` : nothing}</button>`)}</div>` : nothing}
       <div class="blscope">${this._segv(own ? 'one' : 'kind', [['one', t('bl_one')], ['kind', fill(t('bl_kind'), kindName)]], setScope)}</div>
       <div class="blcard ${sel ? 'picking' : ''}">
-        <div class="blhead"><ha-state-icon .hass=${this.hass} .stateObj=${so}></ha-state-icon><b>${own || alOnly || tabs.filter((x) => kindOf(x.id, h.states[x.id]) === kind).length < 2 ? name(id) : fill(t('bl_kind'), kindName)}</b></div>
-        ${tab.alarm.length ? html`<div class="blline blal">${tab.alarm.map((k) => html`<span class="blchip ${sel === k ? 'sel' : ''} ${lookAt(k)?.hidden ? 'hid' : ''}" title=${alName(k)}
-            @click=${(e: Event) => { e.stopPropagation(); this._blSel = sel === k ? null : k; this.requestUpdate(); }}>${alIcon(k)}<span>${lookAt(k)?.name || alName(k)}</span>${this._mark(whoOf(k))}</span>`)}</div>` : nothing}
+        <div class="blhead"><ha-state-icon .hass=${this.hass} .stateObj=${so}></ha-state-icon><b>${oneHere || alOnly ? name(id) : fill(t('bl_kind'), kindName)}</b></div>
+        ${tab.alarm.length ? html`<div class="blline blal">${tab.alarm.map((k) => { const cd = k === 'alarm_disarm' ? null : condOf(k); return html`<span class="blchip ${sel === k ? 'sel' : ''} ${lookAt(k)?.hidden ? 'hid' : ''} ${cndCls(cd)}" title=${`${alName(k)}${cndTip(cd)}`}
+            @click=${(e: Event) => { e.stopPropagation(); this._blSel = sel === k ? null : k; this.requestUpdate(); }}>${alIcon(k)}<span>${lookAt(k)?.name || alName(k)}</span>${cndEye(cd)}${this._mark(whoOf(k))}</span>`; })}</div>` : nothing}
         ${!tab.pieces.length ? nothing : lines.map((r, i) => html`<div class="blline">${LANES.map((ln) => html`<div class="bllane l-${ln}" @dragover=${over} @dragleave=${leave} @drop=${(e: DragEvent) => drop(e, i, ln)}
             @click=${() => { if (sel) move(sel, i, ln); }}>
             <span class="blname">${t('bl_' + ln)}</span>
-            ${(r[ln] ?? []).map((k) => { const p = label(k)!; const cd = condOf(k); return html`<span class="blchip ${k.startsWith('btn:') ? 'own' : ''} ${sel === k ? 'sel' : ''} ${lookAt(k)?.hidden ? 'hid' : ''} ${cd ? (cd.now ? 'cnd' : 'cnd off') : ''}" draggable="true" title=${`${p.label} · ${p.tag}${cd ? ` · ${t(cd.now ? 'cw_now_shown' : 'cw_now_hidden')}` : ''}`}
+            ${(r[ln] ?? []).map((k) => { const p = label(k)!; const cd = condOf(k); return html`<span class="blchip ${k.startsWith('btn:') ? 'own' : ''} ${sel === k ? 'sel' : ''} ${lookAt(k)?.hidden ? 'hid' : ''} ${cndCls(cd)}" draggable="true" title=${`${p.label} · ${p.tag}${cndTip(cd)}`}
               @dragstart=${(e: DragEvent) => drag(e, k)} @dragend=${() => this.shadowRoot?.querySelectorAll('.bl .over').forEach((x) => x.classList.remove('over'))} @dragover=${over} @dragleave=${leave} @drop=${(e: DragEvent) => drop(e, i, ln, k)}
-              @click=${(e: Event) => { e.stopPropagation(); this._blSel = sel === k ? null : k; this.requestUpdate(); }}>${p.icon}<span>${p.label}</span>${cd ? (cd.now ? I.eye : I.eyeOff) : nothing}${this._mark(whoOf(k))}</span>`; })}
+              @click=${(e: Event) => { e.stopPropagation(); this._blSel = sel === k ? null : k; this.requestUpdate(); }}>${p.icon}<span>${p.label}</span>${cndEye(cd)}${this._mark(whoOf(k))}</span>`; })}
           </div>`)}</div>`)}
       </div>
       ${its.length ? html`<p class="hint blsay"><b>${name(id)}</b> ${fill(t('bl_own'), its.map(pieceName).join(', '))} ${canFollow ? html`<button class="link" @click=${follow}>${t('bl_follow')}</button>` : nothing}</p>` : nothing}
@@ -2619,13 +2762,14 @@ export class CurioCardEditor extends LitElement {
         const dis = sel === 'alarm_disarm';
         return html`<div class="bllook">
           <div class="blltop">${alIcon(sel)}<b>${lk.name || alName(sel)}</b><small>${t('k_alarm')}</small></div>
-          ${dis ? nothing : html`<div class="tgl" @click=${() => setLook(sel, { hidden: lk.hidden ? undefined : true })}><div>${t('bl_hide')}<small>${t('bl_al_hide_d')}</small></div><span class="sw ${lk.hidden ? 'on' : ''}"></span></div>${lk.hidden ? nothing : this._who(lk, (w) => setWho(sel, w))}`}
+          ${dis ? nothing : html`${flick(t('bl_hide'), t('bl_al_hide_d'), !!lk.hidden, (v) => setLook(sel, { hidden: v || undefined }))}${lk.hidden ? nothing : this._who(lk, (w) => setWho(sel, w))}`}
           <div class="bltwo"><div class="field"><label>${t('bl_name')}</label><input class="txt" .value=${lk.name ?? ''} placeholder=${alName(sel)}
             @change=${(e: Event) => setLook(sel, { name: (e.target as HTMLInputElement).value.trim() || undefined })} @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} /></div>
             <div class="field"><label>${t('bl_icon')}</label><curio-icon-pick .hass=${this.hass} .value=${lk.icon ?? ''} align-right @value-changed=${(ev: CustomEvent) => { ev.stopPropagation(); setLook(sel, { icon: ev.detail.value || undefined }); }}></curio-icon-pick></div></div>
           <div class="field"><label>${t('bl_show')}</label>${this._segv(lk.show === 'text' ? 'text' : '', [['', t('bl_show_both')], ['text', t('bl_show_text')]], (v) => setLook(sel, { show: (v || undefined) as ButtonLook['show'] }))}</div>
           ${(() => { const me = (lk.name || alName(sel)).trim().toLowerCase(); const twin = tab.alarm.find((k) => k !== sel && (lookAt(k)?.name || alName(k)).trim().toLowerCase() === me); return twin ? html`<small class="blnote warn">${fill(t('bl_al_same'), lk.name || alName(sel))}</small>` : nothing; })()}
           <small class="blnote">${t(dis ? 'bl_al_dis_d' : 'bl_al_d')}</small>
+          ${dis || lk.hidden ? nothing : showIf(sel)}
         </div>`;
       })() : sel ? (() => {
         const p = tab.pieces.find((x) => x.k === sel)!;
@@ -2640,12 +2784,11 @@ export class CurioCardEditor extends LitElement {
         const step = (d: number) => { const next = lines.map((r) => ({ ...r, [lane]: [...(r[lane] ?? [])] })) as ButtonRow[]; const l = next[li][lane]!; [l[at], l[at + d]] = [l[at + d], l[at]]; const keep = sel; save(next); this._blSel = keep; };
         return html`<div class="bllook">
           <div class="blltop">${lk.icon ? html`<ha-icon .icon=${lk.icon}></ha-icon>` : p.icon}<b>${lk.name || p.label}</b><small>${p.tag}</small>${lst.length > 1 ? html`<button class="gx l" ?disabled=${at <= 0} aria-label=${t('bl_earlier')} title=${t('bl_earlier')} @click=${() => step(-1)}>${I.chev}</button><button class="gx r" ?disabled=${at >= lst.length - 1} aria-label=${t('bl_later')} title=${t('bl_later')} @click=${() => step(1)}>${I.chev}</button>` : nothing}<button class="gx" aria-label=${t('close')} @click=${() => { this._blSel = null; this.requestUpdate(); }}>${I.x}</button></div>
-          <div class="tgl" @click=${() => setLook(sel, { hidden: lk.hidden ? undefined : true })}><div>${t('bl_hide')}<small>${t('bl_hide_d')}</small></div><span class="sw ${lk.hidden ? 'on' : ''}"></span></div>
+          ${flick(t('bl_hide'), t('bl_hide_d'), !!lk.hidden, (v) => setLook(sel, { hidden: v || undefined }))}
           ${lk.hidden ? nothing : html`${this._who(whoOf(sel), (w) => setWho(sel, w))}${this._whoParts(sel, (p) => !PART_FEAT[p] || !!(feat(so) & PART_FEAT[p]), (p) => lookAt(p) ?? {}, setWhos, this._skipsSecs([so]), !own || !whoSet(looksOf(cc, {}, kind)[SEEK]))}${own ? this._whoFrom(kind, [sel, ...(PARTS[sel] ?? [])], mine.e.button_look, mine.inh.button_look, () => mine.save({ button_look: dropWho(mine.e.button_look, [sel, ...(PARTS[sel] ?? [])]) })) : nothing}`}
           ${(() => {
-            const cd = condOf(sel);
-            if (!cd) return nothing;
-            const b = btnOf(sel)!;
+            const b = btnOf(sel); const cd = condOf(sel);
+            if (!b || !cd) return nothing;
             const bi = Number(sel.slice(4));
             const fromRow = Array.isArray(row?.buttons);
             const nowVal = (() => { try { return this.hass!.formatEntityState?.(so) ?? so.state; } catch { return so.state; } })();
@@ -2664,6 +2807,7 @@ export class CurioCardEditor extends LitElement {
             <div class="field"><label>${t('bl_icon')}</label><curio-icon-pick .hass=${this.hass} .value=${lk.icon ?? ''} align-right @value-changed=${(ev: CustomEvent) => { ev.stopPropagation(); setLook(sel, { icon: ev.detail.value || undefined }); }}></curio-icon-pick></div></div>
             ${NAMED.has(sel) ? html`<small class="blnote">${t('bl_name_chip')}</small>` : nothing}` : nothing}
           <div class="field"><label>${t('bl_show')}</label>${this._segv(lk.show ?? '', [['', t('bl_show_auto')], ['both', t('bl_show_both')], ['icon', t('bl_show_icon')], ['text', t('bl_show_text')]], (v) => setLook(sel, { show: (v || undefined) as ButtonLook['show'] }))}</div>
+          ${btnOf(sel) || lk.hidden ? nothing : showIf(sel)}
         </div>`;
       })() : nothing}
       <div class="orow">${alOnly ? nothing : html`<button class="link" @click=${() => { this._blAdd++; this.requestUpdate(); }}>+ ${t('bl_line')}</button>`}
@@ -2901,7 +3045,7 @@ export class CurioCardEditor extends LitElement {
       })}</div>
       ${sel ? html`<div class="bllook">
           <div class="blltop">${lk.icon ? html`<ha-icon .icon=${lk.icon}></ha-icon>` : nothing}<b>${shown(sel)}</b><small>${lk.hidden ? t('gl_hidden') : fill(n === 1 ? t('gl_n1') : t('gl_n'), n)}</small></div>
-          <div class="tgl" @click=${() => setLook(sel, { hidden: lk.hidden ? undefined : true })}><div>${t('gl_hide')}<small>${t('gl_hide_d')}</small></div><span class="sw ${lk.hidden ? 'on' : ''}"></span></div>
+          ${flick(t('gl_hide'), t('gl_hide_d'), !!lk.hidden, (v) => setLook(sel, { hidden: v || undefined }))}
           ${lk.hidden ? nothing : this._who(lk, (w) => setLook(sel, w))}
           <div class="bltwo"><div class="field"><label>${t('bl_name')}</label><input class="txt" .value=${lk.name ?? ''} placeholder=${seen.get(sel) ?? ''}
             @change=${(e: Event) => setLook(sel, { name: (e.target as HTMLInputElement).value.trim() || undefined })} @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} /></div>
@@ -2954,9 +3098,9 @@ export class CurioCardEditor extends LitElement {
     const lay = this._config?.layout ?? 'tiles'; const roomy = lay === 'tiles' || lay === 'list'; const kinds = this._kinds(); const R = this._rel(kinds);
     return html`
       <h3>${t('ed_tap_title')}</h3><p class="hint">${t('ed_tap_hint')}</p>
-      ${this._actions(this._config, (v) => this._set(v), ['tap_action', 'hold_action', 'double_tap_action', 'icon_tap_action', 'icon_hold_action', 'icon_double_tap_action'])}
+      ${this._actions('card', this._config, (v) => this._set(v), ['tap_action', 'hold_action', 'double_tap_action', 'icon_tap_action', 'icon_hold_action', 'icon_double_tap_action'])}
       <div class="gap"></div>
-      ${roomy || kinds.has('select') || kinds.has('alarm') ? this._toggle('show_controls', t('ed_controls'), t('ed_controls_d'), true) : nothing}
+      ${roomy || kinds.has('select') || kinds.has('alarm') || this._groups() ? this._toggle('show_controls', t('ed_controls'), t('ed_controls_d'), true) : nothing}
       ${this._config?.show_controls !== false ? html`${this._controlsPicker(this._config?.controls, (l) => this._set({ controls: l }), this._kinds())}
         ${R.sliders ? html`<div class="field mt"><label>${t('ed_sliders')}<small>${t('ed_sliders_d')}</small></label>${this._seg('sliders', [['tap', t('sl_tap')], ['always', t('sl_always')]], 'tap')}</div>` : nothing}
         ${(R.sliders && (this._config?.sliders ?? 'tap') === 'tap') || (lay === 'list' && (kinds.has('climate') || kinds.has('media'))) ? html`<div class="field mt"><label>${t('ed_autoclose')}</label>${this._segv(String(this._config?.slider_autoclose ?? 8), [['4', '4 s'], ['8', '8 s'], ['15', '15 s'], ['0', t('ac_never')]], (v) => this._set({ slider_autoclose: Number(v) }))}</div>` : nothing}
@@ -2978,7 +3122,7 @@ export class CurioCardEditor extends LitElement {
     return html`
       <p class="hint">${t('ed_adv_hint')}</p>
       <div class="field"><label>${t('ed_sort')}</label>${this._seg('sort_by' as any, [['', t('s_none')], ['name', t('s_name')], ['state', t('s_state')], ['last_changed', t('s_last_changed')]] as any, '' as any)}</div>
-      ${this._config?.sort_by ? html`<div class="tgl" @click=${() => this._set({ sort_dir: this._config?.sort_dir === 'desc' ? 'asc' : 'desc' })}><div>${t('ed_desc')}</div><span class="sw ${this._config?.sort_dir === 'desc' ? 'on' : ''}"></span></div>` : nothing}
+      ${this._config?.sort_by ? flick(t('ed_desc'), '', this._config?.sort_dir === 'desc', (v) => this._set({ sort_dir: v ? 'desc' : 'asc' })) : nothing}
       ${this._toggle('only_active', t('ed_only_active'), t('ed_only_active_d'), false)}
       ${this._toggle('hide_unavailable', t('ed_hide_unavail'), '', false)}
       ${this._toggle('hide_when_empty', t('ed_hide_empty'), '', false)}
@@ -2991,6 +3135,32 @@ export class CurioCardEditor extends LitElement {
     `;
   }
 
+  /** a frame with other cards: its list, the picker, or the editor of the card that is open */
+  private _cards() {
+    const c = this._config!; const us = this._users(); const s = this._frm; const list = heldIn(c); const me = asNow(this._ph());
+    const put = (l: Held[]) => this._set({ cards: l });
+    const page = cardsPage({
+      hass: this.hass, lovelace: this.lovelace, t: this.t, list, put, s, up: () => this.requestUpdate(), root: () => this.renderRoot,
+      who: (w, set) => this._who(w, set, this.t('pc_card')), mark: (w) => this._mark(w), unseen: (w) => (us.length < 2 || sees(w, me) ? undefined : me.name),
+      copy: (id, x, label) => this._clipBtn('card', id, () => x, () => label),
+      pasteUnder: (i) => (clipGet()?.kind === 'card' ? this._pasteBtn(() => { const d = clipTake<Held>('card'); if (d) put(putUnder(list, i, d)); }) : nothing),
+      clipBar: () => this._clipBar('card', (d) => put([...list, d])),
+    });
+    if (list[s.at ?? -1] || s.pick) return page;
+    return html`${alone(us, c) ? nothing : html`<div class="oc-seen">${seeAs(this._ph(), us)}</div>`}${page}${this._cardWho()}${this._revealBlk()}`;
+  }
+
+  /** what the pages for a welcome and for messages borrow from this editor */
+  private _wh(): WelHost {
+    return {
+      hass: this.hass, t: this.t, c: this._config as unknown as WelcomeConfig, s: this._wel, up: () => this.requestUpdate(), host: this, root: () => this.renderRoot as ShadowRoot,
+      put: (p) => this._set(p as any), segv: (a, b, c) => this._segv(a, b, c), dd: (a, b, c, d) => this._dd(a, b, c, d), blk: (a, b, c, d, e) => this._blk(a, b, c, d, e),
+      swatches: (a, b) => this._swatches(a, b), action: (a, b, c, d, e, f, g) => this._action(a, b, c, d, e, f, g), rules: (a, b, c, d, e, f, g) => this._rulesEditor(a, b, c, d, e, f, g),
+      does: (a) => (a && a.action !== 'none' ? this._actionText(a) : this.t('eb_nothing')),
+      clip: { btn: (id, b, spot, label, at) => html`${this._pasteUnder(spot, at.l, at.i, at.put, at.came, at.moved)}${this._clipBtn('button', id, () => b, () => label, { spot })}${this._cutBtn(b, () => label, { spot })}`, cut: (b) => this._isCut(b), bar: (spot, l, set) => this._btnBar(spot, l, set) },
+    };
+  }
+
   protected render() {
     this._rawOnce = false;
     this._forNoted = false;
@@ -2998,13 +3168,9 @@ export class CurioCardEditor extends LitElement {
     if (!this._config) return nothing;
     this._cutNow();
     // a welcome is built of blocks and has its own page
-    if (cardKind(this._config) === 'welcome') return html`<div class="ed">${this._top()}<div class="pane seppane">${this._recipes('welcome')}${this._rcpOpen ? nothing : welcomePage({
-      hass: this.hass, t: this.t, c: this._config as unknown as WelcomeConfig, s: this._wel, up: () => this.requestUpdate(), host: this, root: () => this.renderRoot as ShadowRoot,
-      put: (p) => this._set(p as any), segv: (a, b, c) => this._segv(a, b, c), dd: (a, b, c, d) => this._dd(a, b, c, d), blk: (a, b, c, d, e) => this._blk(a, b, c, d, e),
-      swatches: (a, b) => this._swatches(a, b), action: (a, b, c, d, e, f, g) => this._action(a, b, c, d, e, f, g), rules: (a, b, c, d, e, f, g) => this._rulesEditor(a, b, c, d, e, f, g),
-      does: (a) => (a && a.action !== 'none' ? this._actionText(a) : this.t('eb_nothing')),
-        clip: { btn: (id, b, spot, label, at) => html`${this._pasteUnder(spot, at.l, at.i, at.put, at.came, at.moved)}${this._clipBtn('button', id, () => b, () => label, { spot })}${this._cutBtn(b, () => label, { spot })}`, cut: (b) => this._isCut(b), bar: (spot, l, set) => this._btnBar(spot, l, set) },
-    })}${this._rcpOpen ? nothing : this._revealBlk()}</div></div>`;
+    if (cardKind(this._config) === 'welcome') return html`<div class="ed">${this._top()}<div class="pane seppane">${this._recipes('welcome')}${this._rcpOpen ? nothing : welcomePage(this._wh())}${this._rcpOpen ? nothing : this._revealBlk()}</div></div>`;
+    if (isMessages(this._config)) return html`<div class="ed">${this._top()}<div class="pane seppane">${this._recipes('messages')}${this._rcpOpen ? nothing : html`${messagesPage(this._wh())}${this._revealBlk()}`}</div></div>`;
+    if (isFrame(this._config)) return html`<div class="ed">${this._top()}<div class="pane seppane">${this._recipes('cards')}${this._rcpOpen ? nothing : this._cards()}</div></div>`;
     // a separator has no entities, layout or groups, so it gets one short page instead of the steps
     if (isSeparator(this._config)) {
       const shared: SepHost = {
@@ -3026,7 +3192,7 @@ export class CurioCardEditor extends LitElement {
     return html`<div class="ed">${this._top()}${peopleTop(this._ph(), this._users(), this._pplOpen, (o) => { this._pplOpen = o; this.requestUpdate(); })}${this._steps()}<div class="pane">${body}</div></div>`;
   }
 
-  static styles = [welEdCss, sepCss, sepRecipeCss, peopleCss, css`
+  static styles = [cardsCss, welEdCss, sepCss, sepRecipeCss, peopleCss, css`
     button.rcpbar { width: 100%; text-align: left; } button.rcpbar:hover { border-color: var(--acc); } button.rcpbar .rt > * { display: block; }
     /* --ew is the colour of the faint lines and fills: white on a dark dashboard, black on a light one */
     :host([lt]) { --ew: 0, 0, 0; --efill: 0, 0, 0, 0.035; }
@@ -3148,6 +3314,9 @@ export class CurioCardEditor extends LitElement {
     .bllook { margin-top: 10px; padding: 12px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 45%, transparent); background: color-mix(in srgb, var(--primary-color, #03a9f4) 6%, transparent); display: flex; flex-direction: column; gap: 10px; }
     .bllook .field { margin: 0; }
     .rvh.hint { margin-top: 8px; }
+    .rvn { margin-top: 10px; } .rvn > small { font-size: 12px; color: var(--t2); } .rvn .cur-o { padding-left: 0; margin-top: 6px; }
+    .rvn .cur-o button:not(.on) { padding-left: 11px; } .rvn .cur-o button { max-width: 100%; } .rvn .cur-o span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .rvn .cur-o button small { flex: none; opacity: 0.7; }
+    .rvn .cur-o button.link { margin: 0; border: 0; color: #ee9b5d; }
     .acts { display: flex; flex-direction: column; gap: 8px; }
     .act { padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(var(--ew, 255, 255, 255), 0.07); background: rgba(var(--ew, 255, 255, 255), 0.02); }
     .act.set { border-color: rgba(var(--ew, 255, 255, 255), 0.12); }
@@ -3183,6 +3352,7 @@ export class CurioCardEditor extends LitElement {
     .bcard { border-radius: 14px; background: var(--s1); border: 1px solid var(--b1); transition: border-color 0.2s; }
     .bcard.open { border-color: color-mix(in srgb, var(--acc) 40%, transparent); }
     .bhead { display: flex; align-items: center; gap: 11px; padding: 9px 8px 9px 10px; cursor: pointer; }
+    .bhead:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; border-radius: 12px; }
     .bhead b { font-size: 13px; font-weight: 600; padding-left: 2px; }
     .bprev { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; flex: none; color: var(--c); --mdc-icon-size: 18px;
       background: color-mix(in srgb, var(--c) 15%, transparent); border: 1px solid color-mix(in srgb, var(--c) 25%, transparent); }
@@ -3266,6 +3436,8 @@ export class CurioCardEditor extends LitElement {
     .eico { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: var(--s2); color: var(--t2); --mdc-icon-size: 17px; flex: none; }
     .einfo { flex: 1; min-width: 0; display: flex; flex-direction: column; }
     .einfo small { font-size: 11px; color: var(--t2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 2px; }
+    .eid { align-self: flex-start; max-width: 100%; box-sizing: border-box; margin: -2px 0 -3px -4px; padding: 2px 6px 3px; border-radius: 6px; font-size: 11px; line-height: 15px; color: var(--t2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+    .eid:hover { background: var(--s2); color: var(--t1); } input.txt.eidf { font-size: 11px; line-height: 15px; margin: -2px 0 -3px -4px; padding: 1px 5px 2px; width: calc(100% + 4px); } .einfo > .dd { display: block; }
     .lbl { color: var(--t2); font-size: 13px; }
     .erow .lbl { flex: 1; }
     .tools { display: flex; gap: 2px; }
@@ -3273,7 +3445,15 @@ export class CurioCardEditor extends LitElement {
     .tools button[disabled] { opacity: 0.3; cursor: default; }
     input.txt { font: inherit; font-size: 13px; color: var(--t1); background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 5px 6px; min-width: 0; width: 100%; outline: none; }
     input.txt:hover { border-color: var(--b1); } input.txt:focus { border-color: var(--acc); background: var(--s1); }
-    input.txt.name { font-weight: 500; }
+    input.txt.name { font-weight: 500; padding-right: 18px; }
+    /* the pencil follows the name: a hidden copy of the text pushes it, and a long name stops it at the end of the field. Presses go through to the input */
+    .ename { position: relative; }
+    .epen { position: absolute; inset: 0; display: flex; align-items: center; padding: 0 3px 0 7px; font-size: 13px; font-weight: 500; pointer-events: none; }
+    .epen::before { content: attr(data-text); visibility: hidden; white-space: pre; overflow: hidden; min-width: 0; }
+    .epen .ci { flex: none; width: 11px; height: 11px; margin-left: 4px; color: var(--t2); opacity: 0.55; }
+    .ename:hover .epen .ci, .ename:focus-within .epen .ci { opacity: 1; }
+    /* on a small phone the buttons move closer, so the pencil takes no room from the name */
+    @media (max-width: 400px) { .erow { gap: 6px; } .erow .tools { gap: 0; } }
     input.txt.wide { border-color: var(--b1); background: var(--s1); padding: 9px 10px; border-radius: 10px; }
     .erow.sect input.txt { flex: 1; text-transform: uppercase; letter-spacing: 0.1em; font-size: 12px; }
     .picker { display: block; margin-top: 4px; }
@@ -3304,7 +3484,7 @@ export class CurioCardEditor extends LitElement {
     .rclip .clipb { width: 26px; height: 26px; border-radius: 8px; }
     .clipb { display: grid; place-items: center; color: var(--t2); }
     .gr-top .clipb { width: 26px; height: 26px; border-radius: 8px; flex: none; }
-    .adds .clipb { display: inline-flex; align-items: center; gap: 6px; } .adds .clipb svg { width: 15px; height: 15px; }
+    .adds :is(.clipb, .play) { display: inline-flex; align-items: center; gap: 6px; } .adds :is(.clipb, .play) svg { width: 15px; height: 15px; }
     .clipbar .cnote { margin-top: 3px; line-height: 1.35; } .clipbar .cpaste { flex: none; }
     .clipb.done { color: #6fdc8c; }
     .tools .pasteb, .rtools .pasteb { color: var(--acc); background: color-mix(in srgb, var(--acc) 14%, transparent); } .rtools .pasteb { width: 26px; height: 26px; border-radius: 8px; display: inline-grid; place-items: center; } .tools .pasteb:hover:not([disabled]) { color: var(--acc); background: color-mix(in srgb, var(--acc) 26%, transparent); }
@@ -3434,6 +3614,7 @@ export class CurioCardEditor extends LitElement {
     .tgl { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 2px; border-top: 1px solid var(--b1); font-size: 13px; cursor: pointer; }
     .tri { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 2px; font-size: 13px; border-top: 1px solid var(--b1); }
     .tri .segx { flex: none; width: 220px; } .tri .segx button { padding: 5px 8px; font-size: 12px; }
+    .tgl:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 8px; }
     .tgl small { display: block; color: var(--t2); font-size: 11.5px; margin-top: 2px; }
     .sw { width: 38px; height: 22px; border-radius: 11px; background: color-mix(in srgb, var(--t1) 16%, transparent); position: relative; flex: none; transition: 0.3s; }
     .sw::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 0.3s cubic-bezier(0.3, 1.4, 0.5, 1); }
@@ -3448,7 +3629,6 @@ export class CurioCardEditor extends LitElement {
     .tok.so { background: none; border: 0; border-bottom: 1px dashed color-mix(in srgb, var(--t1) 40%, transparent); border-radius: 0; padding: 2px 2px; color: var(--t1); }
     .tok.so:hover, .dd.open > .tok.so { border-bottom-color: var(--acc); color: var(--acc); }
     .tok.se { background: color-mix(in srgb, #9b6bff 14%, transparent); color: color-mix(in srgb, #9b6bff 55%, var(--t1)); border-color: color-mix(in srgb, #9b6bff 32%, transparent); }
-    .tok.se.self { cursor: default; }
     .tok.sv { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; overflow-wrap: anywhere; text-align: left; }
     .tok.in.sv { width: 150px; } .tok.in.sv.add { width: 96px; border-style: dashed; background: none; }
     .chipv { cursor: default; padding-right: 4px; } .chipv .cx { width: 18px; height: 18px; border-radius: 5px; display: inline-grid; place-items: center; color: inherit; opacity: 0.6; }

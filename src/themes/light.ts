@@ -105,8 +105,8 @@ export const lightStyles = css`
   ha-card.lt :is(.gc, .ob):is(.icn, .lk-i).peek > span { box-shadow: 0 8px 24px -10px rgba(0, 0, 0, 0.35); border: 1px solid color-mix(in srgb, var(--cc-text) 10%, transparent); }
   ha-card.lt :is(.ob.open, .ob.lit) { color: #111; }
   /* on a player's cover the chips' text leans more on the text colour, so it can be read there too */
-  ha-card.lt .tile.media .bgart::after { filter: grayscale(1) invert(1) brightness(0.62) contrast(1.5); mix-blend-mode: screen; }
-  ha-card.lt .tile.media.has-art.on .gc:not(.open) { color: color-mix(in srgb, var(--btc, var(--ec)) 38%, var(--cc-text)); }
+  ha-card.lt .bgart > i::after { filter: grayscale(1) invert(1) brightness(0.62) contrast(1.5); mix-blend-mode: screen; }
+  ha-card.lt .it.cov.on .gc:not(.open) { color: color-mix(in srgb, var(--btc, var(--ec)) var(--cvg), var(--cc-text)); }
   ha-card.lt .ind-bubble.txt { color: color-mix(in srgb, var(--ic, var(--cc-muted)) 70%, #000); }
   ha-card.lt .ind-bubble { border-color: var(--cc-card-solid); }
 `;

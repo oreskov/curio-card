@@ -11,11 +11,11 @@ function inZone(t: Date, tz?: string) {
   return { y: o.year, m: o.month, d: o.day, h: o.hour, mi: o.minute };
 }
 /** the moment these clock times are in a zone. Twice, so a change to or from summer time in between is right too */
-function toIso(v: DateParts, tz?: string) {
+export function momentIn(v: Pick<DateParts, 'y' | 'm' | 'd' | 'h' | 'mi'>, tz?: string): number {
   const want = Date.UTC(v.y, v.m - 1, v.d, v.h, v.mi);
   let t = want;
   for (let i = 0; i < 2; i++) { const z = inZone(new Date(t), tz); t += want - Date.UTC(z.y, z.m - 1, z.d, z.h, z.mi); }
-  return new Date(t).toISOString();
+  return t;
 }
 
 export function partsOf(hass: HomeAssistant, so?: HassEntity): DateParts | null {
@@ -24,7 +24,7 @@ export function partsOf(hass: HomeAssistant, so?: HassEntity): DateParts | null 
   const date = dom === 'date' || dom === 'datetime' || (dom === 'input_datetime' && a.has_date !== false);
   const time = dom === 'time' || dom === 'datetime' || (dom === 'input_datetime' && a.has_time !== false);
   const tz = zoneOf(hass);
-  const base = { date, time, iso: (v: DateParts) => toIso(v, tz) };
+  const base = { date, time, iso: (v: DateParts) => new Date(momentIn(v, tz)).toISOString() };
   if (dom === 'datetime' && !Number.isNaN(Date.parse(st))) return { ...inZone(new Date(st), tz), ...base, set: true };
   const dm = /(\d{4})-(\d\d)-(\d\d)/.exec(st), tm = /(\d\d):(\d\d)/.exec(st);
   const n = inZone(new Date(), tz);

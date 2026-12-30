@@ -1,14 +1,17 @@
 /* Item templates for the four layouts. Everything here reads an Item and the render context;
    all state (sliders being dragged, light modes) lives on the card and comes in through ctx. */
 import { appIcon, appOf, isVideo, skips, videoText } from '../engine/video';
-import { areaName } from '../engine/filter';
+import { areaName, met } from '../engine/filter';
 import { cssColor } from '../engine/color';
+import { foretold } from '../engine/target';
 import { html, nothing, svg, type LitElement, type TemplateResult } from 'lit';
 import { styleMap } from 'lit/directives/style-map.js';
 import type { ButtonLook, ButtonRow, CardConfig, ControlId, CustomButton, HassEntity, HomeAssistant, Item, Kind, LayoutId } from '../types';
+import { PERCENT, speedSpan, type Span } from './numbers';
 import { barStyle, type Level } from './meter';
 import { pictureFailed, pictureOf } from '../pictures';
 import { ownButtons } from './buttons';
+import { coverOf } from './cover';
 import type { Translator } from '../i18n';
 import { interact, type Gesture } from '../interact';
 import { sparkPath } from '../engine/history';
@@ -40,7 +43,7 @@ export interface RenderCtx {
   setLightMode: (it: Item, m: LightMode) => void;
   /** live value of a slider while it is dragged (0..1) */
   dragValue: (key: string) => number | undefined;
-  slider: (key: string, el: HTMLElement, ev: PointerEvent, commit: (v: number) => void, scrolls?: boolean) => void;
+  slider: (key: string, el: HTMLElement, ev: PointerEvent, commit: (v: number) => void, scrolls?: boolean, span?: Span) => void;
   /** set when the card has its own action for a tap on the icon */
   iconTap?: (it: Item, g: Gesture) => void;
   /** which select entity has its choices open */
@@ -120,12 +123,17 @@ export const hasCtl = (ctx: RenderCtx, it: Item, id: ControlId) => {
 
 /* ---------------- small parts ---------------- */
 
-function icon(ctx: RenderCtx, it: Item) {
-  if (ctx.cfg.show_icon === false) return nothing;
+/** the picture that stands where the icon does: a cover, an image or a camera. Nothing when it can't be fetched */
+function iconPic(ctx: RenderCtx, it: Item): string | undefined {
   const raw = it.kind === 'media' ? it.so?.attributes.entity_picture_local || it.so?.attributes.entity_picture : undefined;
   // an image or camera shows its picture large in tiles and the grid, and small where the icon sits elsewhere
   const url = raw ? (ctx.hass.hassUrl ? ctx.hass.hassUrl(raw) : raw) : it.kind === 'image' && (ctx.layout === 'list' || ctx.layout === 'chips') ? pictureUrl(ctx, it.so) : undefined;
-  const pic = pictureOf(url, it.id, ctx.host);
+  return pictureOf(url, it.id, ctx.host);
+}
+
+function icon(ctx: RenderCtx, it: Item) {
+  if (ctx.cfg.show_icon === false) return nothing;
+  const pic = iconPic(ctx, it);
   const face = html`${pic ? html`<img src=${pic} alt="" loading="lazy" @error=${() => pictureFailed(pic, it.id, ctx.host)} />` : nothing}
     <ha-state-icon .hass=${ctx.hass} .stateObj=${it.so} .icon=${it.icon}></ha-state-icon>`;
   const tap = ctx.iconTap;
@@ -155,7 +163,7 @@ function icon(ctx: RenderCtx, it: Item) {
 
 function sw(ctx: RenderCtx, it: Item) {
   if (ctx.cfg.show_toggle === false) return nothing;
-  return html`<span class="sw ${it.active ? 'on' : ''}" aria-hidden="true"></span>`;
+  return html`<span class="sw ${foretold(it.so) ?? it.active ? 'on' : ''}" aria-hidden="true"></span>`;
 }
 
 function bigValue(ctx: RenderCtx, it: Item, cls = 'big') {
@@ -224,20 +232,22 @@ function levelBar(it: Item) {
 /** level: what the meter should know about the element. It keeps the element's own colour unless told otherwise, but on a Thermal card
     every level is shown in heat. The colour sliders (ct, hue) are their own scale and take no style */
 export function slider(ctx: RenderCtx, key: string, value: number, cls: string, commit: (v: number) => void, label: string, level: Partial<Level> = {}) {
+  const span = level.span;
   const v = ctx.dragValue(key) ?? value;
   const scale = cls === 'ct' || cls === 'hue' ? cls : undefined; const style = barStyle(ctx.cfg);
   const metered = style !== 'bar';
   // it moves the very value the item shows in large
   const same = /:(bri|pos|pct|num)$/.test(key);
-  return html`<div class="slider ${cls} ${metered ? 'mtr' : 'flat'} ${same ? 'same' : ''}" role="slider" aria-label=${label} aria-valuemin="0" aria-valuemax="100" aria-valuenow=${Math.round(v * 100)} tabindex="0"
-      @click=${stop} @pointerdown=${(e: PointerEvent) => { stop(e); ctx.slider(key, e.currentTarget as HTMLElement, e, commit); }}
+  return html`<div class="slider ${cls} ${metered ? 'mtr' : 'flat'} ${same ? 'same' : ''} ${span ? 'nums' : ''}" role="slider" aria-label=${label} aria-valuemin="0" aria-valuemax="100" aria-valuenow=${Math.round(v * 100)} tabindex="0"
+      @click=${stop} @pointerdown=${(e: PointerEvent) => { stop(e); ctx.slider(key, e.currentTarget as HTMLElement, e, commit, false, span); }}
       @keydown=${(e: KeyboardEvent) => {
         if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
         e.preventDefault();
         ctx.nudge(key, Math.max(0, Math.min(1, v + (e.key === 'ArrowRight' ? 0.05 : -0.05))), commit);
       }}>
-    ${metered ? html`<curio-meter .level=${{ v: Math.max(0, Math.min(1, v || 0)), theme: style, scale, own: !(style === 'thermal' && ctx.cfg.theme === 'thermal'), ...level } as Level}></curio-meter>` : html`<div class="fill" style="width:${(v * 100).toFixed(1)}%"></div>
-    <div class="knob" style="left:${(v * 100).toFixed(1)}%"></div>`}
+    ${metered ? html`<curio-meter .level=${{ v: Math.max(0, Math.min(1, v || 0)), theme: style, scale, own: !(style === 'thermal' && ctx.cfg.theme === 'thermal'), ...level } as Level}></curio-meter>` : html`<div class="trk"><div class="fill" style="width:${(v * 100).toFixed(1)}%"></div>
+    <div class="knob" style="left:${(v * 100).toFixed(1)}%"></div></div>`}
+    ${span ? html`<curio-numbers .span=${span} .v=${v} .look=${style} .whole=${!!scale}></curio-numbers>` : nothing}
   </div>`;
 }
 /** an element with a colour of its own keeps it on the meter; the standard colour gives way to the theme's colours */
@@ -256,6 +266,8 @@ const overWords = (name: string, value: string, most?: string) => html`<span cla
 
 /** A slider that waits behind a small button showing its value. Tapping opens it in place, × closes it. */
 export function gated(ctx: RenderCtx, it: Item, chips: { id: string; icon: TemplateResult; label: string; value: string; most?: string; body: () => unknown }[], extra: unknown = nothing) {
+  // a chip that isn't shown can't open its slider either, not even from the value on a list row
+  if (rowGate && hideFn) chips = chips.filter((c) => !hideFn!(CHIP_KEY[c.id] ?? c.id));
   const open = chips.find((c) => ctx.ctlOpen(`${it.key}:${c.id}`));
   if (rowGate) { rowGate.first = chips[0]?.id; if (!open) return nothing; }
   // in a split line, only the chips of the part being drawn; the open slider goes with its chip
@@ -296,11 +308,13 @@ function lightControls(ctx: RenderCtx, it: Item) {
     else if (v <= 0.005) ctx.call('light', 'turn_off', { entity_id: it.id });
     else ctx.call('light', 'turn_on', { entity_id: it.id, brightness_pct: Math.max(1, Math.round(v * 100)) });
   };
-  const body = (m: LightMode) => slider(ctx, `${it.key}:${m}`, Math.max(0, Math.min(1, value(m))), m === 'bri' ? '' : m, send(m), ctx.t('m_' + m));
+  const body = (m: LightMode, span?: Span) => slider(ctx, `${it.key}:${m}`, Math.max(0, Math.min(1, value(m))), m === 'bri' ? '' : m, send(m), ctx.t('m_' + m), { span });
   if (tapMode(ctx, it)) {
+    const bri = ctx.dragValue(`${it.key}:bri`), ct = ctx.dragValue(`${it.key}:ct`);
+    const kelvin = ct !== undefined ? kmin + ct * (kmax - kmin) : a.color_mode === 'color_temp' ? a.color_temp_kelvin : undefined;
     const chips = [
-      caps.bri ? { id: 'bri', icon: I.sun, label: ctx.t('m_bri'), value: on ? `${Math.round((it.level ?? 1) * 100)} %` : ctx.t('m_bri'), body: () => body('bri') } : null,
-      caps.ct ? { id: 'ct', icon: I.thermo, label: ctx.t('m_ct'), value: a.color_temp_kelvin && a.color_mode === 'color_temp' ? `${Math.round(a.color_temp_kelvin / 50) * 50} K` : ctx.t('m_ct'), most: `${kmax} K`, body: () => body('ct') } : null,
+      caps.bri ? { id: 'bri', icon: I.sun, label: ctx.t('m_bri'), value: on || bri !== undefined ? `${Math.round((bri ?? it.level ?? 1) * 100)} %` : ctx.t('m_bri'), body: () => body('bri', PERCENT) } : null,
+      caps.ct ? { id: 'ct', icon: I.thermo, label: ctx.t('m_ct'), value: kelvin ? `${Math.round(kelvin / 50) * 50} K` : ctx.t('m_ct'), most: `${kmax} K`, body: () => body('ct', { min: kmin, max: kmax }) } : null,
       caps.hue ? { id: 'hue', icon: I.palette, label: ctx.t('m_hue'), value: Array.isArray(a.hs_color) && a.color_mode !== 'color_temp' ? hueLabel(ctx, a.hs_color[0]) : ctx.t('m_hue'), most: longestHue(ctx.t), body: () => body('hue') } : null,
     ].filter(Boolean) as any[];
     return gated(ctx, it, chips);
@@ -334,10 +348,10 @@ function coverControls(ctx: RenderCtx, it: Item, compact = false) {
   const tilt = d === 'cover' && f & 128 && typeof tiltV === 'number' && hasCtl(ctx, it, 'cover_tilt') ? tiltV / 100 : undefined;
   const tiltSet = (v: number) => ctx.call('cover', 'set_cover_tilt_position', { entity_id: it.id, tilt_position: Math.round(v * 100) });
   if (tapMode(ctx, it)) {
-    const lvl = it.level;
+    const lvl = it.level; const at = ctx.dragValue(it.key + ':pos') ?? lvl, tilted = ctx.dragValue(it.key + ':tilt') ?? tilt ?? 0;
     return gated(ctx, it, [
-      { id: 'pos', icon: I.updown, label: ctx.t('position'), value: `${Math.round(lvl * 100)} %`, body: () => slider(ctx, it.key + ':pos', lvl, 'pos', (v) => ctx.call(d, svc[3], { entity_id: it.id, position: Math.round(v * 100) }), ctx.t('open')) },
-      ...(tilt !== undefined ? [{ id: 'tilt', icon: I.tilt, label: ctx.t('tilt'), value: `${Math.round(tilt * 100)} %`, body: () => slider(ctx, it.key + ':tilt', tilt, 'pos', tiltSet, ctx.t('tilt')) }] : []),
+      { id: 'pos', icon: I.updown, label: ctx.t('position'), value: `${Math.round(at * 100)} %`, body: () => slider(ctx, it.key + ':pos', lvl, 'pos', (v) => ctx.call(d, svc[3], { entity_id: it.id, position: Math.round(v * 100) }), ctx.t('open'), { span: PERCENT }) },
+      ...(tilt !== undefined ? [{ id: 'tilt', icon: I.tilt, label: ctx.t('tilt'), value: `${Math.round(tilted * 100)} %`, body: () => slider(ctx, it.key + ':tilt', tilt, 'pos', tiltSet, ctx.t('tilt'), { span: PERCENT }) }] : []),
     ], showB && want('cover_buttons') ? buttons : nothing);
   }
   if (!wantWide()) return nothing;
@@ -359,7 +373,7 @@ function fanControls(ctx: RenderCtx, it: Item) {
     ${f & 4 && a.direction && !no(it, 'fan_direction') ? btn(I.turn, ctx.t(a.direction === 'reverse' ? 'dir_reverse' : 'dir_forward'), () => ctx.call('fan', 'set_direction', { entity_id: it.id, direction: a.direction === 'reverse' ? 'forward' : 'reverse' }), a.direction === 'reverse' ? 'on flip' : '') : nothing}
   </div>` : nothing;
   if (!(f & 1) || !hasCtl(ctx, it, 'fan_speed')) return extra === nothing ? nothing : html`<div class="ctl inl btns" data-k="fan_buttons" style=${ordSt(ctx, it, 'fan_buttons')}>${extra}</div>`;
-  if (tapMode(ctx, it)) return gated(ctx, it, [{ id: 'pct', icon: I.fan, label: ctx.t('speed'), value: it.active ? `${Math.round((it.level ?? 0) * 100)} %` : ctx.t('speed'), body: () => slider(ctx, it.key + ':pct', it.active ? it.level ?? 0 : 0, '', (v) => ctx.call('fan', 'set_percentage', { entity_id: it.id, percentage: Math.round(v * 100) }), '%') }], extra);
+  if (tapMode(ctx, it)) return gated(ctx, it, [{ id: 'pct', icon: I.fan, label: ctx.t('speed'), value: it.active ? `${Math.round((ctx.dragValue(it.key + ':pct') ?? it.level ?? 0) * 100)} %` : ctx.t('speed'), body: () => slider(ctx, it.key + ':pct', it.active ? it.level ?? 0 : 0, '', (v) => ctx.call('fan', 'set_percentage', { entity_id: it.id, percentage: Math.round(v * 100) }), '%', { span: speedSpan(a.percentage_step) }) }], extra);
   if (!wantWide()) return nothing;
   return html`<div class="ctl inl">${slider(ctx, it.key + ':pct', it.active ? it.level ?? 0 : 0, '', (v) => ctx.call('fan', 'set_percentage', { entity_id: it.id, percentage: Math.round(v * 100) }), '%')}${extra}</div>`;
 }
@@ -473,7 +487,7 @@ function numberControls(ctx: RenderCtx, it: Item) {
   const frac = Math.max(0, Math.min(1, (cur - min) / (max - min)));
   const shown = (f: number) => `${to(f).toLocaleString(ctx.lang, { maximumFractionDigits: dec })}${it.unit ? ' ' + it.unit : ''}`;
   const drag = ctx.dragValue(it.key + ':num');
-  if (tapMode(ctx, it)) return gated(ctx, it, [{ id: 'num', icon: I.sliders, label: it.name, value: shown(drag ?? frac), most: [shown(0), shown(1)].sort((a, b) => b.length - a.length)[0], body: () => slider(ctx, it.key + ':num', frac, '', commit, it.name) }]);
+  if (tapMode(ctx, it)) return gated(ctx, it, [{ id: 'num', icon: I.sliders, label: it.name, value: shown(drag ?? frac), most: [shown(0), shown(1)].sort((a, b) => b.length - a.length)[0], body: () => slider(ctx, it.key + ':num', frac, '', commit, it.name, { span: { min, max, step, lang: ctx.lang } }) }]);
   if (!wantWide()) return nothing;
   return html`<div class="ctl">${slider(ctx, it.key + ':num', frac, '', commit, it.name)}</div>`;
 }
@@ -541,7 +555,7 @@ export function devNumberOverlay(ctx: RenderCtx, it: Item, ids: string[], names:
       <button class="gx" title=${ctx.t('close')} aria-label=${ctx.t('close')} @click=${(e: Event) => { stop(e); ctx.setCtl(null); }}>${I.x}</button></div>
     <div class="ovl-s">${stepper
       ? html`<div class="rstep"><div class="ctl inl stepper">${btn(I.minus, ctx.t('lower'), () => step(-1))}<span class="tgt">${numText(ctx, n, now)}</span>${btn(I.plus, ctx.t('raise'), () => step(1), 'acc')}</div></div>`
-      : slider(ctx, key, frac, 'thin', (f) => set(at(f)), names[open], { own: ownColor(it) })}</div>
+      : slider(ctx, key, frac, 'thin', (f) => set(at(f)), names[open], { own: ownColor(it), span: { min: n.min, max: n.max, step: n.step, lang: ctx.lang } })}</div>
   </div>`;
 }
 
@@ -705,10 +719,10 @@ function volumeKind(ctx: RenderCtx, it: Item): 'set' | 'step' | '' {
   if (!can(it, VOL_SET) && can(it, VOL_STEP)) return known || isVideo(it.so, ctx.hass) ? 'step' : '';
   return known ? 'set' : '';
 }
-const volumeText = (ctx: RenderCtx, it: Item) => { const v = it.so?.attributes.volume_level; return v !== undefined && v !== null ? `${Math.round(Number(v) * 100)} %` : ctx.t('volume'); };
-function volumeBody(ctx: RenderCtx, it: Item) {
+const volumeText = (ctx: RenderCtx, it: Item) => { const v = ctx.dragValue(it.key + ':vol') ?? it.so?.attributes.volume_level; return v !== undefined && v !== null ? `${Math.round(Number(v) * 100)} %` : ctx.t('volume'); };
+function volumeBody(ctx: RenderCtx, it: Item, span?: Span) {
   if (volumeKind(ctx, it) === 'step') return html`<div class="rstep"><div class="ctl inl stepper">${btn(I.minus, ctx.t('lower'), () => ctx.call('media_player', 'volume_down', { entity_id: it.id }))}<span class="tgt">${volumeText(ctx, it)}</span>${btn(I.plus, ctx.t('raise'), () => ctx.call('media_player', 'volume_up', { entity_id: it.id }), 'acc')}</div></div>`;
-  return slider(ctx, it.key + ':vol', Number(it.so!.attributes.volume_level), 'thin', (v) => ctx.call('media_player', 'volume_set', { entity_id: it.id, volume_level: Math.round(v * 100) / 100 }), ctx.t('volume'), { own: ownColor(it), live: it.so?.state === 'playing' });
+  return slider(ctx, it.key + ':vol', Number(it.so!.attributes.volume_level), 'thin', (v) => ctx.call('media_player', 'volume_set', { entity_id: it.id, volume_level: Math.round(v * 100) / 100 }), ctx.t('volume'), { own: ownColor(it), live: it.so?.state === 'playing', span });
 }
 
 function mediaButtons(ctx: RenderCtx, it: Item, big = false, small = false) {
@@ -793,17 +807,12 @@ const gestures = (ctx: RenderCtx, it: Item) => interact({ on: (g) => ctx.gesture
     reached still say so: there the line has nothing else to tell */
 const showsValue = (ctx: RenderCtx, it: Item) => ctx.cfg.show_value !== false || it.unavailable || (it.kind === 'alarm' && alarmNews(ctx, it));
 
-/** the chosen line under the name. The main value is left out of it only where the item already shows that value */
-export function subFor(it: Item, valueShown: boolean) {
-  return !valueShown && it.subFull && !it.unavailable ? it.subFull.join(' · ') : it.sub;
-}
-
 function subLine(ctx: RenderCtx, it: Item, includeState = false, said = false) {
   if (ctx.cfg.show_state === false) return nothing;
   const hid = !showsValue(ctx, it);
   // an alarm that counts down, has gone off or could not be armed says so, whatever the line is set to show
   if (it.kind === 'alarm' && (alarmNews(ctx, it) || !it.subCustom)) { const s = alarmSub(ctx, it, said || hid); return s ? html`<div class="sub">${mq(s)}</div>` : nothing; }
-  if (it.subCustom) { const s = subFor(it, (!includeState && !hid) || it.kind === 'select' || it.kind === 'media'); return s ? html`<div class="sub">${mq(s)}</div>` : nothing; }
+  if (it.subCustom) return it.sub ? html`<div class="sub">${mq(it.sub)}</div>` : nothing;
   // includeState: the item shows no big value, so the value goes on this line
   const head = includeState && !hid && it.kind !== 'media' && it.kind !== 'scene' && it.kind !== 'select' ? `${it.value}${it.unit ? (it.unit === '%' || it.unit === '°' ? it.unit : ' ' + it.unit) : ''}` : '';
   // a word already put first is not said twice (a water heater without a temperature: "Øko · Mål 45°", not "Øko · Mål 45° · Øko")
@@ -827,15 +836,20 @@ function groupable(ctx: RenderCtx, it: Item): string[] {
     .sort((a, b) => String(ctx.hass.states[a].attributes.friendly_name ?? a).localeCompare(String(ctx.hass.states[b].attributes.friendly_name ?? b)));
 }
 
-function groupButton(ctx: RenderCtx, it: Item) {
-  if (hideFn?.(GROUP_BTN) || !groupable(ctx, it).length) return nothing;
+/** can this one be grouped here and now, by the one who looks? */
+const mayGroup = (ctx: RenderCtx, it: Item) => controlsOn(ctx) && !it.unavailable && it.so?.state !== 'off' && !hideFn?.(GROUP_BTN) && groupable(ctx, it).length > 0;
+
+/** look: the class of the buttons it stands among */
+function groupButton(ctx: RenderCtx, it: Item, look: 'mb' | 'rv tapv vb' | 'ob' = 'mb') {
+  if (!mayGroup(ctx, it)) return nothing;
+  const key = grpKey(it), open = ctx.selOpen(key);
   const n = (it.so?.attributes.group_members as string[] | undefined)?.filter((x) => x !== it.id).length ?? 0;
-  return html`<button class="mb grpb ${ctx.selOpen(grpKey(it)) ? 'on' : ''}" aria-label=${ctx.t('group')} title=${ctx.t('group')} @pointerdown=${stop} @click=${(e: Event) => { stop(e); ctx.toggleSel(grpKey(it)); }}>${I.speakers}${n ? html`<b>${n + 1}</b>` : nothing}</button>`;
+  return html`<button class="${look} grpb ${open ? (look === 'ob' ? 'open' : 'on') : ''}" data-sk=${key.key} aria-expanded=${open ? 'true' : 'false'} aria-label=${ctx.t('group')} title=${ctx.t('group')} @pointerdown=${stop} @click=${(e: Event) => { stop(e); ctx.toggleSel(key); }}>${I.speakers}${n ? html`<b>${n + 1}</b>` : nothing}</button>`;
 }
 
 /** the list of players with a tick for each one in the group */
 function groupPanel(ctx: RenderCtx, it: Item, cls = '') {
-  if (hideFn?.(GROUP_BTN) || !ctx.selOpen(grpKey(it))) return nothing;
+  if (!ctx.selOpen(grpKey(it)) || !mayGroup(ctx, it)) return nothing;
   const members = new Set((it.so?.attributes.group_members as string[] | undefined) ?? []);
   const name = (id: string) => String(ctx.hass.states[id]?.attributes.friendly_name ?? id);
   const others = groupable(ctx, it);
@@ -853,6 +867,12 @@ function groupPanel(ctx: RenderCtx, it: Item, cls = '') {
     ${others.some((x) => !members.has(x)) ? html`<small>${ctx.t('grp_players')}</small>${others.filter((x) => !members.has(x)).map((x) => row(x, false))}` : nothing}
   </div>`;
 }
+/** the same list as a menu by its button, over the card: a grid cell is too small to unfold it */
+function groupMenu(ctx: RenderCtx, it: Item) {
+  const list = groupPanel(ctx, it);
+  const key = grpKey(it);
+  return list === nothing ? nothing : html`<div class="selmenu" popover="auto" data-sk=${key.key} @pointerdown=${stop} @click=${stop} @keydown=${menuKeys} @toggle=${(e: ToggleEvent) => { if (e.newState === 'closed') ctx.menuClosed?.(key); }}>${list}</div>`;
+}
 
 function tileMedia(ctx: RenderCtx, it: Item) {
   const a = it.so?.attributes ?? {};
@@ -861,6 +881,7 @@ function tileMedia(ctx: RenderCtx, it: Item) {
   const url: string | undefined = a.entity_picture ? (ctx.hass.hassUrl ? ctx.hass.hassUrl(a.entity_picture) : a.entity_picture) : undefined;
   // a cover that can't be fetched gives way to the player's icon, for music too
   const pic = pictureOf(url, it.id, ctx.host);
+  const cover = coverOf(ctx.cfg, pic, it.so?.state === 'playing');
   const shape = !video ? '' : url && !pic ? 'broken' : shapeOf(it, url);
   const failed = () => pictureFailed(pic!, it.id, ctx.host);
   const title = (said ? said.title : a.media_title) || it.name;
@@ -873,7 +894,7 @@ function tileMedia(ctx: RenderCtx, it: Item) {
   const rows = rowsFor(ctx, it);
   const on = controlsOn(ctx) && !it.unavailable && it.so?.state !== 'off';
   const volume = () => on && volumeKind(ctx, it) && hasCtl(ctx, it, 'media_volume') && want('media_volume')
-    ? tapMode(ctx, it) ? gated(ctx, it, [{ id: 'vol', icon: I.vol, label: ctx.t('volume'), value: volumeText(ctx, it), body: () => volumeBody(ctx, it) }])
+    ? tapMode(ctx, it) ? gated(ctx, it, [{ id: 'vol', icon: I.vol, label: ctx.t('volume'), value: volumeText(ctx, it), body: () => volumeBody(ctx, it, PERCENT) }])
       : html`<div class="vol" data-k="media_volume">${I.vol}${volumeBody(ctx, it)}</div>`
     : nothing;
   const source = () => (on && video ? sourceButton(ctx, it) : nothing);
@@ -894,7 +915,7 @@ function tileMedia(ctx: RenderCtx, it: Item) {
         <div class="m-title">${mq(title)}</div>
         ${showSub && artist ? html`<div class="m-artist">${mq(artist)}</div>` : nothing}
       </div>
-      <div class="m-end">${it.so?.state === 'playing' && !video ? html`<span class="eq"><i></i><i></i><i></i></span>` : nothing}${on ? groupButton(ctx, it) : nothing}</div>
+      <div class="m-end">${it.so?.state === 'playing' && !video ? html`<span class="eq"><i></i><i></i><i></i></span>` : nothing}${groupButton(ctx, it)}</div>
     </div>
     ${rows
       // lines of lanes: the progress keeps its place above, the play buttons are big when they have a line of their own
@@ -904,8 +925,8 @@ function tileMedia(ctx: RenderCtx, it: Item) {
         <div class="cbar mline">${on ? mediaButtons(ctx, it, false, true) : nothing}${volume()}${source()}${ownButtons(ctx, it, 'tile')}</div>`
       : html`${on ? html`${hasCtl(ctx, it, 'media_progress') ? mediaProgress(ctx, it, tm) : nothing}${mediaButtons(ctx, it, true)}${video ? html`<div class="cbar vline">${volume()}${source()}</div>` : volume()}` : nothing}
     ${ownButtons(ctx, it, 'tile')}`}`;
-  return html`<div class="${cls(it, 'tile media')} ${video ? `vid v-${shape || 'none'} ${screen ? 'scr' : ''}` : ''} ${pic ? 'has-art' : ''} ${it.so?.state === 'playing' ? 'playing' : ''} ${compact ? 'compact' : ''}" style=${vars(it)} data-e=${it.id} ${gestures(ctx, it)}>
-    ${pic ? html`<div class="bgart" style=${styleMap({ backgroundImage: `url(${JSON.stringify(pic)})` })}></div>` : nothing}
+  return html`<div class="${cls(it, 'tile media')} ${video ? `vid v-${shape || 'none'} ${screen ? 'scr' : ''}` : ''} ${cover.cls} ${it.so?.state === 'playing' ? 'playing' : ''} ${compact ? 'compact' : ''}" style=${vars(it)} data-e=${it.id} ${gestures(ctx, it)}>
+    ${cover.bg}
     ${indicator(ctx, it)}
     ${screen ? html`<div class="still">${still}</div><div class="vb">${inner}</div>` : inner}
     ${groupPanel(ctx, it)}${video ? sourceMenu(ctx, it) : nothing}
@@ -930,7 +951,7 @@ const fold = (x: string) => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u
 /** arrows, Home and End move between the choices; a letter jumps to the next choice that starts with it */
 function menuKeys(e: KeyboardEvent) {
   const m = e.currentTarget as HTMLElement;
-  const opts = Array.from(m.querySelectorAll<HTMLElement>('.sm-l button'));
+  const opts = Array.from(m.querySelectorAll<HTMLElement>('.sm-l button, .gm:not([disabled])'));
   const inQ = (e.target as HTMLElement).tagName === 'INPUT';
   const i = opts.indexOf(e.target as HTMLElement);
   const go = (n: number) => { e.preventDefault(); opts[(n + opts.length) % opts.length]?.focus(); };
@@ -1030,7 +1051,7 @@ function climateRowGate(ctx: RenderCtx, it: Item) {
 }
 /** a player's volume on a list row: hidden until its button is tapped, then a slider over the row */
 function mediaRowGate(ctx: RenderCtx, it: Item) {
-  return gated(ctx, it, [{ id: 'vol', icon: I.vol, label: ctx.t('volume'), value: volumeText(ctx, it), body: () => volumeBody(ctx, it) }]);
+  return gated(ctx, it, [{ id: 'vol', icon: I.vol, label: ctx.t('volume'), value: volumeText(ctx, it), body: () => volumeBody(ctx, it, PERCENT) }]);
 }
 
 function rowSlider(ctx: RenderCtx, it: Item, c: boolean) {
@@ -1048,6 +1069,17 @@ function rowSlider(ctx: RenderCtx, it: Item, c: boolean) {
   return first ? { first, ovl } : null;
 }
 
+/** a player's buttons on a list row. The one that groups speakers stands beside the volume, or where button_look places it */
+function mediaRight(ctx: RenderCtx, it: Item, vol?: string) {
+  const at = lookOf(ctx, it, GROUP_BTN)?.place;
+  const group = groupButton(ctx, it, 'rv tapv vb');
+  // the slider lies over the whole row, so the list of speakers folds up first
+  const volume = vol ? html`<button class="rv tapv vb" title=${ctx.t('volume')} aria-label=${ctx.t('volume')} @click=${(e: Event) => { stop(e); if (ctx.selOpen(grpKey(it))) ctx.toggleSel(grpKey(it)); ctx.setCtl(`${it.key}:${vol}`); }}>${I.vol}</button>` : nothing;
+  // the two go together to the next line when there is no room
+  const pair = at === 'start' || group === nothing ? volume : volume === nothing ? group : html`<div class="vgrp ${at === 'end' ? 'last' : ''}">${at === 'end' ? html`${volume}${group}` : html`${group}${volume}`}</div>`;
+  return html`${at === 'start' ? group : nothing}${mediaButtons(ctx, it, false, true)}${pair}`;
+}
+
 function listRow(ctx: RenderCtx, it: Item) {
   const c = controlsOn(ctx) && !it.unavailable;
   const rs = rowSlider(ctx, it, c);
@@ -1060,7 +1092,7 @@ function listRow(ctx: RenderCtx, it: Item) {
   const liftWord = shown && vstyle(ctx.cfg) === 'hero' && ownHeroWord(it) && ctx.cfg.show_state !== false && !it.unavailable;
   if (it.kind === 'light' || it.kind === 'toggle' || it.kind === 'fan') right = html`${liftWord ? html`<span class="rv txt">${mq(it.value)}</span>` : rv(!!(it.active && it.unit))}${sw(ctx, it)}`;
   else if (it.kind === 'cover' && c) right = html`${rv(!!it.unit)}${coverControls(ctx, it, true)}`;
-  else if (it.kind === 'media' && c && it.so?.state !== 'off') right = html`${mediaButtons(ctx, it, false, true)}${rs ? html`<button class="rv tapv vb" title=${ctx.t('volume')} aria-label=${ctx.t('volume')} @click=${(e: Event) => { stop(e); ctx.setCtl(`${it.key}:${rs.first}`); }}>${I.vol}</button>` : nothing}`;
+  else if (it.kind === 'media' && c && it.so?.state !== 'off') right = mediaRight(ctx, it, rs?.first);
   else if (it.kind === 'climate' && rs) right = html`<button class="rv tapv" title=${ctx.t('target')} aria-label=${ctx.t('target')} @click=${(e: Event) => { stop(e); ctx.setCtl(`${it.key}:${rs.first}`); }}>${shown ? html`${it.value}<small>${it.unit === '°' ? '°' : it.unit ? ' ' + it.unit : ''}</small>` : I.thermo}</button>`;
   else if (it.kind === 'vacuum' && c) right = vacuumControls(ctx, it, true);
   else if (it.kind === 'lock' && c) right = html`${shown ? html`<span class="rv txt">${mq(it.value)}</span>` : nothing}${lockControls(ctx, it)}`;
@@ -1077,13 +1109,13 @@ function listRow(ctx: RenderCtx, it: Item) {
   else if (it.kind !== 'scene' && it.kind !== 'image') right = html`<span class="rv txt">${mq(it.value)}</span>`;
   const hl = vstyle(ctx.cfg) === 'hero' ? `hl ${vcolor(ctx.cfg) ? 'vcx' : ''}` : '';
   // a vacuum's buttons take the place of its state, so the state goes on the line, before the robot's own status
-  const rowShows = liftWord || shown && !((it.kind === 'light' || it.kind === 'fan') ? !(it.active && it.unit) : it.kind === 'toggle' || it.kind === 'scene' || it.kind === 'image' || it.kind === 'media' || (it.kind === 'vacuum' && c) || (it.kind === 'alarm' && c) || (it.kind === 'cover' && c && !it.unit));
-  const sub = it.kind === 'alarm' && (alarmNews(ctx, it) || !it.subCustom) ? alarmSub(ctx, it, !c || !shown) : it.subCustom ? subFor(it, rowShows) : it.kind === 'media' || (it.kind === 'vacuum' && c) ? [it.value !== it.name && (shown || it.kind === 'media') ? it.value : '', it.sub].filter(Boolean).join(' · ') : it.sub;
-  return html`<div class="${cls(it, 'row')}" style=${vars(it)} data-e=${it.id} ${gestures(ctx, it)}>
-    ${indicator(ctx, it)}${icon(ctx, it)}<div class="txt"><div class="nm">${mq(it.name)}</div>${sub && sub !== it.name && ctx.cfg.show_state !== false ? html`<div class="sub">${mq(sub)}</div>` : nothing}</div>
+  const sub = it.kind === 'alarm' && (alarmNews(ctx, it) || !it.subCustom) ? alarmSub(ctx, it, !c || !shown) : it.subCustom ? it.sub : it.kind === 'media' || (it.kind === 'vacuum' && c) ? [it.value !== it.name && (shown || it.kind === 'media') ? it.value : '', it.sub].filter(Boolean).join(' · ') : it.sub;
+  const cover = it.kind === 'media' ? coverOf(ctx.cfg, iconPic(ctx, it), it.so?.state === 'playing') : null;
+  return html`<div class="${cls(it, 'row')} ${cover?.cls ?? ''}" style=${vars(it)} data-e=${it.id} ${gestures(ctx, it)}>
+    ${cover?.bg ?? nothing}${indicator(ctx, it)}${icon(ctx, it)}<div class="txt"><div class="nm">${mq(it.name)}</div>${sub && sub !== it.name && ctx.cfg.show_state !== false ? html`<div class="sub">${mq(sub)}</div>` : nothing}</div>
     <div class="right ${hl}" style=${hl ? vcStyle(ctx.cfg) : nothing}>${ownButtons(ctx, it, 'row')}${right}</div>
     ${it.kind === 'select' && c ? selOptions(ctx, it, 'inrow') : nothing}
-    ${vacuumMap(ctx, it, 'inrow')}${it.kind === 'timer' ? html`${c && it.so?.state === 'idle' ? choiceList(ctx, it, [timerChoice(ctx, it)], 'inrow') : nothing}${timerBar(it)}` : it.kind === 'update' ? updateBar(it) : nothing}
+    ${it.kind === 'media' ? groupPanel(ctx, it, 'inrow') : nothing}${vacuumMap(ctx, it, 'inrow')}${it.kind === 'timer' ? html`${c && it.so?.state === 'idle' ? choiceList(ctx, it, [timerChoice(ctx, it)], 'inrow') : nothing}${timerBar(it)}` : it.kind === 'update' ? updateBar(it) : nothing}
     ${rs ? rs.ovl : nothing}
   </div>`;
 }
@@ -1095,14 +1127,16 @@ function cell(ctx: RenderCtx, it: Item, idx: number) {
   const big = vs !== 'quiet' && shown;
   const showBig = big && hasBig(it);
   const own = hero && !showBig && wordy(ctx, it);
-  return html`<div class="${cls(it, 'cell')}" style=${vars(it)} data-e=${it.id} ${gestures(ctx, it)}>
-    ${indicator(ctx, it)}
+  const cover = it.kind === 'media' ? coverOf(ctx.cfg, iconPic(ctx, it), it.so?.state === 'playing') : null;
+  const group = it.kind === 'media' ? groupButton(ctx, it, 'ob') : nothing;
+  return html`<div class="${cls(it, 'cell')} ${cover?.cls ?? ''}" style=${vars(it)} data-e=${it.id} ${gestures(ctx, it)}>
+    ${cover?.bg ?? nothing}${indicator(ctx, it)}
     <div class="ch">${icon(ctx, it)}<span class="st"></span></div>
     ${it.kind === 'image' ? picture(ctx, it.so) : it.kind === 'alarm' && big && timing(it) ? html`<div class="big cnt"><span class="v">${timing(it)!.text}</span></div>` : own || (it.kind === 'alarm' && big && ctx.cfg.show_state !== false && !it.unavailable) ? heroWord(ctx, it) : showBig ? (hero ? heroBig(ctx, it) : bigValue(ctx, it)) : big && ctx.cfg.show_state !== false ? html`<div class="big txtv" style=${wordFit(ctx, it)}><span class="v">${mq(it.value)}</span></div>` : nothing}
     <div class="nm">${mq(it.name)}</div>
     ${big || own ? (it.kind === 'alarm' && ctx.cfg.show_state !== false && alarmNews(ctx, it) ? html`<div class="sub">${mq(alarmSub(ctx, it, big))}</div>` : it.sub && it.sub !== it.name && ctx.cfg.show_state !== false ? html`<div class="sub">${mq(it.sub)}</div>` : nothing) : subLine(ctx, it, it.kind !== 'image', false)}
     ${it.kind === 'battery' && ctx.cfg.level_bar !== false ? levelBar(it) : nothing}
-    ${it.kind === 'timer' ? timerBar(it) : it.kind === 'update' ? updateBar(it) : nothing}${ownButtons(ctx, it, 'cell')}
+    ${it.kind === 'timer' ? timerBar(it) : it.kind === 'update' ? updateBar(it) : nothing}${ownButtons(ctx, it, 'cell', undefined, group === nothing ? undefined : { el: group, first: lookOf(ctx, it, GROUP_BTN)?.place === 'start' })}${it.kind === 'media' ? groupMenu(ctx, it) : nothing}
     ${vacuumMap(ctx, it)}
     ${it.kind === 'number' ? graph(ctx, it, 'c' + idx) : nothing}
   </div>`;
@@ -1117,14 +1151,14 @@ function ring(it: Item) {
 function chip(ctx: RenderCtx, it: Item) {
   const val = it.kind === 'scene' ? '' : it.kind === 'alarm' && timing(it) ? timing(it)!.text : it.unit ? `${it.value}${it.unit === '°' ? '°' : ' ' + it.unit}` : it.value;
   const shown = showsValue(ctx, it);
-  const line = it.subCustom ? subFor(it, shown) : '';
+  const line = it.subCustom ? it.sub : '';
   return html`<div class="${cls(it, 'chip')}" style=${vars(it)} data-e=${it.id} ${gestures(ctx, it)}>
     <div class="ico-wrap">${ring(it)}${icon(ctx, it)}${indicator(ctx, it)}</div>
     <span class="nm">${it.name}</span>${val && shown && ctx.cfg.show_state !== false ? html`<span class="cv">${mq(val)}</span>` : nothing}${line && ctx.cfg.show_state !== false ? html`<span class="cl">${line}</span>` : nothing}
   </div>`;
 }
 
-const PER_ITEM = ['buttons_color', 'secondary_color', 'media_time', 'media_skip', 'select_style', 'value_style', 'value_color', 'value_scale', 'level_bar', 'media_compact', 'show_icon', 'show_state', 'show_value', 'show_controls', 'show_graph', 'show_toggle', 'indicator', 'indicator_position', 'bubble_text', 'buttons_order', 'device_controls', 'image_height', 'image_fit'] as const;
+const PER_ITEM = ['buttons_color', 'secondary_color', 'media_time', 'media_skip', 'media_cover', 'select_style', 'value_style', 'value_color', 'value_scale', 'level_bar', 'media_compact', 'show_icon', 'show_state', 'show_value', 'show_controls', 'show_graph', 'show_toggle', 'indicator', 'indicator_position', 'bubble_text', 'buttons_order', 'device_controls', 'image_height', 'image_fit'] as const;
 
 /** the status marker: a dot, corner badge, ring round the icon, stripe or notification bubble. Its colour follows the item,
     unless a colour rule targets the indicator alone. */
@@ -1246,6 +1280,8 @@ export function orderOf(ctx: RenderCtx, it: Item, key: string, group?: string): 
 }
 /** a button's own name and look: the entity's own, else the card's */
 export const lookOf = (ctx: RenderCtx, it: Item, key: string): ButtonLook | undefined => { const l = looksOf(ctx.cfg, it.row, it.kind); return key.startsWith('dev:') && ctx.hass ? devLook(ctx.hass, l, key.slice(4)) : l[key]; };
+/** not on the card now: hidden, or its "show only if" isn't met */
+export const offNow = (ctx: RenderCtx, it: Item, l?: ButtonLook) => !!l && (!!l.hidden || !met(l.show_if, it.id, it.so, ctx.hass));
 /** every button look for an item: the card's for its type (an older way kept them for all types at once), then its own */
 export function looksOf(cfg: CardConfig, row: { button_look?: Record<string, ButtonLook> }, kind: Kind): Record<string, ButtonLook> {
   const all = (cfg.button_look ?? {}) as Record<string, any>;
@@ -1275,8 +1311,8 @@ export function renderItem(base: RenderCtx, it: Item, idx: number) {
     ctx = { ...base, cfg };
   }
   const look = looksOf(ctx.cfg, it.row, it.kind);
-  const hid = Object.keys(look).filter((k) => look[k]?.hidden);
-  hideFn = hid.length ? (k, g) => (k.startsWith('dev:') ? !!lookOf(ctx, it, k)?.hidden : hid.includes(k)) || (!!g && hid.includes(g)) : null;
+  const hid = Object.keys(look).filter((k) => offNow(ctx, it, look[k]));
+  hideFn = hid.length ? (k, g) => (k.startsWith('dev:') ? offNow(ctx, it, lookOf(ctx, it, k)) : hid.includes(k)) || (!!g && hid.includes(g)) : null;
   btnTint = buttonsTint(ctx.cfg.buttons_color);
   lineTint = it.unavailable ? '' : lineTintOf(ctx, it);
   try { return drawItem(ctx, it, idx); } finally { hideFn = null; btnTint = ''; lineTint = ''; }

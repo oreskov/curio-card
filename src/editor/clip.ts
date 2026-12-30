@@ -1,8 +1,8 @@
-/* The editor's clipboard: copy an entity with its settings, a colour rule, a button or a set of conditions, and paste it into
+/* The editor's clipboard: copy an entity with its settings, a colour rule, a button, a set of conditions or a card in a frame, and paste it into
    this card or another Curio card. Kept in localStorage, so it survives closing the dialog and moving to another dashboard. */
 import type { Spot, Subject } from './clip-fit';
 
-export type ClipKind = 'entity' | 'color' | 'button' | 'rules';
+export type ClipKind = 'entity' | 'color' | 'button' | 'rules' | 'card';
 /** where it was copied: the kind of place, the entity a button stood on, and what the conditions were about */
 export interface ClipFrom { spot?: Spot; owner?: string; subject?: Subject }
 export interface Clip { kind: ClipKind; data: unknown; label: string; at: number; from?: ClipFrom; /** it is to be moved: the original goes when it is pasted */ cut?: boolean }

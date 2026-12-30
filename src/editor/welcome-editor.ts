@@ -6,8 +6,10 @@ import { pictureFailed, pictureOf } from '../pictures';
 import { cssColor } from '../engine/color';
 import type { Condition, HomeAssistant, Rule } from '../types';
 import { areaIdOf, toNum } from '../engine/filter';
+import { roomSensor } from '../engine/room';
 import type { Translator } from '../i18n';
 import { I } from '../render/icons';
+import { flick } from './flick';
 import { stateText } from '../engine/model';
 import { pvShow } from '../arrange';
 import { SCREENS, type Screen } from '../screen';
@@ -50,19 +52,19 @@ export interface WelHost {
   does(a: any): string;
   action(id: string, label: string, a: any, set: (a: any) => void, own?: string, only?: string[], lone?: boolean): unknown;
   /** copy a button, and paste one that is copied */
+  /** on a separator whose numbers follow the card that is out: the choice of room for a button that shows one */
+  room?(id: string, b: WelcomeButton, set: (area: string | undefined) => void): unknown;
   clip: { /** at: its list and row, and what happens to the open rows when one is put in under it or moved there */ btn(id: string, b: WelcomeButton, spot: Spot, label: string, at: { l: WelcomeButton[]; i: number; put: (l: any[]) => void; came: () => void; moved: () => void }): unknown; /** is it cut, and waiting to be pasted? */ cut(b: WelcomeButton): boolean; bar(spot: Spot, l: WelcomeButton[], set: (l: any[]) => void): unknown };
   rules(key: string, rules: Rule[], set: (r: Rule[]) => void, lead: string, add: string, first?: Condition, own?: string): unknown;
 }
 const ICON: Record<BlockType, string> = { clock: 'mdi:clock-outline', greeting: 'mdi:hand-wave-outline', sentence: 'mdi:text', alert: 'mdi:bell-alert-outline', weather: 'mdi:weather-partly-cloudy', people: 'mdi:account-group-outline', buttons: 'mdi:gesture-tap-button', sun: 'mdi:weather-sunset' };
 /** every theme somebody sees on this card: a setting is offered when it does something for one of them */
-const themesOn = (c: WelcomeConfig) => [c.theme, ...Object.values(c.looks ?? {}).map((l) => l?.theme ?? c.theme)].map((x) => (THEMES.includes(x as any) ? x! : 'glass'));
+export const themesOn = (c: WelcomeConfig) => [c.theme, ...Object.values(c.looks ?? {}).map((l) => l?.theme ?? c.theme)].map((x) => (THEMES.includes(x as any) ? x! : 'glass'));
 /* ---------------- what a block shows ---------------- */
-const pick = (h: WelHost, value: string | undefined, domains: string[] | undefined, set: (v: string | undefined) => void, ph: string) => html`<curio-entity-pick .hass=${h.hass} .value=${value ?? ''} .domains=${domains} .placeholder=${ph} clearable
+export const pick = (h: WelHost, value: string | undefined, domains: string[] | undefined, set: (v: string | undefined) => void, ph: string) => html`<curio-entity-pick .hass=${h.hass} .value=${value ?? ''} .domains=${domains} .placeholder=${ph} clearable
   @value-changed=${(e: CustomEvent) => { e.stopPropagation(); set(e.detail.value || undefined); }}></curio-entity-pick>`;
-const text = (label: string, value: string | undefined, ph: string, set: (v: string | undefined) => void, hint = '') => html`<div class="field"><label>${label}</label>
+export const text = (label: string, value: string | undefined, ph: string, set: (v: string | undefined) => void, hint = '') => html`<div class="field"><label>${label}</label>
   <input class="txt wide" .value=${value ?? ''} placeholder=${ph} @change=${(e: Event) => set((e.target as HTMLInputElement).value || undefined)} />${hint ? html`<p class="hint">${hint}</p>` : nothing}</div>`;
-const flick = (label: string, desc: string, on: boolean, set: (v: boolean) => void) => html`<div class="tgl" role="switch" tabindex="0" aria-checked=${on} @click=${() => set(!on)} @keydown=${(e: KeyboardEvent) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); set(!on); } }}>
-  <div>${label}${desc ? html`<small>${desc}</small>` : nothing}</div><span class="sw ${on ? 'on' : ''}"></span></div>`;
 /** a picture of one's own: a file, which Home Assistant keeps like the pictures of persons, or an address */
 function picture(h: WelHost, value: string | undefined, set: (v: string | undefined) => void) {
   const { t, s, hass } = h;
@@ -128,8 +130,8 @@ function rooms(h: WelHost, x: Topic, set: (p: Partial<Topic>) => void) {
   const mean = html`<p class="hint">${t('we_rmean').replace('{n}', String(on.length)).replace('{t}', temp1(on.reduce((s, r) => s + r.v, 0) / (on.length || 1), lang))}</p>`;
   return auto ? html`<div class="field wrooms"><label>${t('we_rcount')}<small>${t('we_rcount_d')}</small></label><div class="wwho">${on.map(chip)}</div>${mean}${off.length ? html`<label class="wout">${t('we_rout')}</label><div class="wwho">${off.map(chip)}</div>` : nothing}</div>` : mean;
 }
-function move<T>(l: T[], i: number, d: number): T[] { const n = [...l]; const j = i + d; if (j < 0 || j >= n.length) return n; [n[i], n[j]] = [n[j], n[i]]; return n; }
-const tools = (t: Translator, i: number, n: number, mv: (d: number) => void, del: () => void, more: unknown = nothing) => html`<div class="tools">
+export function move<T>(l: T[], i: number, d: number): T[] { const n = [...l]; const j = i + d; if (j < 0 || j >= n.length) return n; [n[i], n[j]] = [n[j], n[i]]; return n; }
+export const tools = (t: Translator, i: number, n: number, mv: (d: number) => void, del: () => void, more: unknown = nothing) => html`<div class="tools">
   <button title=${t('ed_up')} aria-label=${t('ed_up')} ?disabled=${i === 0} @click=${() => mv(-1)}>${I.up}</button><button title=${t('ed_down')} aria-label=${t('ed_down')} ?disabled=${i === n - 1} @click=${() => mv(1)}>${I.down}</button>
   ${more}<button title=${t('ed_remove')} aria-label=${t('ed_remove')} @click=${del}>${I.x}</button></div>`;
 
@@ -235,7 +237,7 @@ function topics(h: WelHost, o: BlockContent, set: (p: BlockContent) => void) {
 }
 
 /** "Hvem ser den?" at the top of a button or a message. With one person in the house there is nothing to choose */
-const whoOne = (h: WelHost, w: Who, us: User[], set: (w: Who) => void) => (us.length < 2 && all(w) ? nothing : who(h, w, us, set));
+export const whoOne = (h: WelHost, w: Who, us: User[], set: (w: Who) => void) => (us.length < 2 && all(w) ? nothing : who(h, w, us, set));
 /** where a message stands and how it looks: for all of them, or for one */
 function spot(h: WelHost, place: AlertPlace | undefined, look: AlertLook | undefined, set: (p: { place?: AlertPlace; look?: AlertLook }) => void, one: boolean) {
   const { t } = h; const small = SCREENS.every((x) => forScreen(h.c, x).size === 'compact'); const on = (k: string) => blocksOf(h.c).some((b) => b.type === k); const at = place ?? (one ? '' : 'text');
@@ -244,7 +246,7 @@ function spot(h: WelHost, place: AlertPlace | undefined, look: AlertLook | undef
     <div class="field"><label>${t('wm_look')}</label><div class="wwho">${[...(one ? [''] : []), ...ALERT_LOOKS].map((k) => { const cur = look ?? (one ? '' : 'card'); return html`<button class="al ${cur === k ? 'on' : ''}" aria-pressed=${cur === k} @click=${() => set({ place, look: !k || (!one && k === 'card') ? undefined : (k as AlertLook) })}>${t(k ? 'wm_lk_' + k : 'wm_same')}</button>`; })}</div></div>`;
 }
 /** a choice most people never need: folded, with what it is set to now */
-const fold = (h: WelHost, id: string, title: string, sum: string, body: () => unknown) => { const open = h.s.fold === id;
+export const fold = (h: WelHost, id: string, title: string, sum: string, body: () => unknown) => { const open = h.s.fold === id;
   return html`<div class="wrow ${open ? 'op' : ''}"><button class="wmain" aria-expanded=${open} @click=${() => { h.s.fold = open ? undefined : id; h.s.btn = undefined; h.up(); }}><b>${title}</b><small>${sum}</small></button></div>${open ? html`<div class="wsub">${body()}</div>` : nothing}`; };
 function alerts(h: WelHost, b: Block, us: User[], set: (p: Partial<Block>) => void) {
   const { t, s, hass } = h; const l = b.alerts ?? [];
@@ -296,7 +298,8 @@ const forget = (s: object) => { subs.delete(s); was.delete(s); };
 /** a button left its list for another: the rows after it moved up one, and what is open stays open */
 export function buttonGone(s: WelState, p: (string | number)[]) {
   const i = p[p.length - 1] as number; const menu = p[p.length - 2] === 'menu'; const m = menu ? p[p.length - 3] as number : 0;
-  const [, block, kind, alert] = p; if (p[0] !== 'buttons' && (p[0] !== 'blocks' || block !== s.open || (kind === 'alerts' && alert !== s.alert))) return;
+  // the button's own list is open: the block's, a message's in the block, or that of a message on a card with messages
+  const [, at, kind, alert] = p; if (p[0] !== 'buttons' && !(p[0] === 'blocks' && at === s.open && (kind !== 'alerts' || alert === s.alert)) && !(p[0] === 'messages' && at === s.alert)) return;
   const l: { btn?: number; lane?: number } | undefined = menu ? subs.get(s)?.[m] : s; if (!l) return;
   if (l.btn !== undefined) l.btn = l.btn === i ? undefined : l.btn > i ? l.btn - 1 : l.btn;
   l.lane = undefined;
@@ -323,8 +326,7 @@ const KINDS = ['temperature', 'humidity'] as const;
 function gauge(hass: HomeAssistant, x: WelcomeButton, kind: (typeof KINDS)[number]): string | undefined {
   const name = (x.name ?? '').trim().toLowerCase(); const areas = Object.values(hass.areas ?? {}); const area = (x.entity && areaIdOf(hass, x.entity)) || areas.find((a) => name && a.name.toLowerCase() === name)?.area_id;
   if (!area) return undefined;
-  const set = (hass.areas?.[area] as any)?.[`${kind}_entity_id`]; if (set && hass.states[set]) return set;
-  return Object.keys(hass.states).filter((id) => { const r: any = hass.entities?.[id]; return id.startsWith('sensor.') && hass.states[id].attributes.device_class === kind && !r?.hidden && !r?.entity_category && toNum(hass.states[id].state) !== null && areaIdOf(hass, id) === area; }).sort((a, b) => a.length - b.length || a.localeCompare(b))[0];
+  return roomSensor(hass, area, kind);
 }
 const valuesIn = (x: WelcomeButton) => (Array.isArray(x.values) ? x.values : x.values ? [x.values as unknown as string] : []).filter(Boolean);
 const has = (hass: HomeAssistant, x: WelcomeButton, kind: string) => valuesIn(x).some((id) => hass.states[id]?.attributes.device_class === kind);
@@ -393,6 +395,7 @@ export function buttonList(h: WelHost, l: WelcomeButton[], us: User[], save: (n:
         ${m || (!inner && showOf(x, base) === 'icon') || !(canTell(hass, x) || (inner && tellsCard(x.tap_action))) ? nothing : html`<div class="field"><label>${t('we_bstate1')}</label>${h.segv(x.state === undefined ? '' : x.state ? 'on' : 'off', [['', t(inner ? 'bm_auto' : 'we_bas')], ['on', t('we_bs_on')], ['off', t('we_bs_off')]], (v) => upd(i, { state: v ? v === 'on' : undefined }))}${inner && x.state === undefined ? html`<p class="hint">${t('bm_auto_d')}</p>` : nothing}</div>`}
         ${m ? menuPart(h, x, i, inner, us, (p) => upd(i, p)) : nothing}
         <div class="acts">${(['tap_action', 'hold_action', 'double_tap_action'] as const).filter((k) => !m || k !== 'tap_action').map((k) => h.action(`wk-${inner}${i}-${k}`, t(k === 'tap_action' ? 'ed_tap' : k === 'hold_action' ? 'ed_hold' : 'ed_double'), x[k], (a) => upd(i, { [k]: a?.action ? a : undefined }), x.entity, undefined, !x.entity))}</div>
+        ${m || !h.room || !tellsCard(x.tap_action) ? nothing : h.room(`wr-${inner}${i}`, x, (area) => upd(i, { area }))}
         ${m ? nothing : flick(t('tb_confirm'), t('tb_confirm_d'), !!x.confirm, (v) => upd(i, { confirm: v || undefined }))}
         <div class="gap"></div>
         ${h.rules(`wk-${inner}${i}`, x.show_if ?? [], (r) => upd(i, { show_if: r.length ? r : undefined }), t('eb_show_if'), t('eb_add_show_if'), { field: 'state', operator: 'is', value: '', ...(x.entity ? {} : { entity: '' }) }, x.entity && hass!.states[x.entity] ? x.entity : undefined)}</div>` : nothing}`;
@@ -495,7 +498,7 @@ function drag(e: PointerEvent, i: number, done: (to: number) => void) {
 }
 
 /** the theme: one for everybody, and one of their own for those who want it. What is shown is the theme of the person in "See as" */
-function themes(h: WelHost, us: User[], me: Viewer) {
+export function themes(h: WelHost, us: User[], me: Viewer) {
   const { t, c } = h; const name = us.find((u) => u.id === me.id)?.name ?? me.name;
   const { key, own, row, save } = versions<OwnLook>(h, us, me, 'we_th_give', () => ({ theme: THEMES.includes(c.theme as any) ? c.theme : 'glass', scheme: c.scheme, color: c.color }));
   const l: OwnLook = own ?? c; const theme = [l.theme, c.theme].find((x) => THEMES.includes(x as any)) ?? 'glass';
